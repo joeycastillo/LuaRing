@@ -153,6 +153,10 @@ static uint8_t scout_reg00[SCOUT_MAX_FOUND];
 static uint8_t scout_reg00_ok[SCOUT_MAX_FOUND];
 static uint8_t scout_reg0f[SCOUT_MAX_FOUND];
 static uint8_t scout_reg0f_ok[SCOUT_MAX_FOUND];
+static uint8_t scout_temp_mode = 0;   /* accel found, temp path configured */
+static uint8_t scout_temp_ok = 0;     /* last read pair succeeded */
+static uint8_t scout_temp_l = 0;
+static uint8_t scout_temp_h = 0;
 
 static void scout_bus_recovery(void)
 {
@@ -174,6 +178,14 @@ static void scout_bus_recovery(void)
         arch_asm_delay_us(10);
 }
 
+static uint8_t scout_write_reg(uint8_t reg, uint8_t val)
+{
+        uint8_t buf[2] = { reg, val };
+        i2c_abort_t abrt = I2C_ABORT_NONE;
+        i2c_master_transmit_buffer_sync(buf, 2, &abrt, I2C_F_NONE);
+        return abrt == I2C_ABORT_NONE;
+}
+
 static uint8_t scout_read_reg(uint8_t reg, uint8_t *val)
 {
         /* write register pointer, then read one byte; both legs are
@@ -184,6 +196,30 @@ static uint8_t scout_read_reg(uint8_t reg, uint8_t *val)
                 return 0;
         i2c_master_receive_buffer_sync(val, 1, &abrt, I2C_F_NONE);
         return abrt == I2C_ABORT_NONE;
+}
+
+static void scout_set_target(uint8_t addr)
+{
+        /* TAR may only change while the controller is disabled (i2c.h) */
+        i2c_set_controller_status(I2C_CONTROLLER_DISABLE);
+        while (i2c_get_controller_status() != I2C_CONTROLLER_DISABLE);
+        i2c_set_target_address(addr);
+        i2c_set_controller_status(I2C_CONTROLLER_ENABLE);
+}
+
+static void scout_temp_cb(void)
+{
+        /* LIS2DH12 temp protocol: OUT_TEMP_L 0x0C then OUT_TEMP_H 0x0D,
+           single-byte reads (no auto-increment subtleties). ~1 Hz. */
+        uint8_t l, h;
+        scout_set_target(0x18);
+        scout_temp_ok = scout_read_reg(0x0C, &l) && scout_read_reg(0x0D, &h);
+        if (scout_temp_ok)
+        {
+                scout_temp_l = l;
+                scout_temp_h = h;
+        }
+        app_easy_timer(100, scout_temp_cb);
 }
 
 static void scout_scan_cb(void)
@@ -259,11 +295,27 @@ static void scout_scan_cb(void)
                 scout_reg0f_ok[d] = scout_read_reg(0x0F, &scout_reg0f[d]);
         }
 
+        /* v3: if the accel is present, light up the (undocumented) LIS2DH12
+           temperature path and start the 1 Hz probe -- scout spec 5a. */
+        for (uint8_t d = 0; d < scout_found_count; d++)
+        {
+                if (scout_found[d] != 0x18)
+                        continue;
+                scout_set_target(0x18);
+                if (scout_write_reg(0x20, 0x27) &&   /* CTRL_REG1: ODR 10 Hz, XYZ on */
+                    scout_write_reg(0x23, 0x80) &&   /* CTRL_REG4: BDU */
+                    scout_write_reg(0x1F, 0xC0))     /* TEMP_CFG: TEMP_EN pattern */
+                        scout_temp_mode = 1;
+        }
+
         /* re-sample P3_0 after all the bus activity */
         scout_p30_level = GPIO_GetPinStatus(GPIO_PORT_3, GPIO_PIN_0) ? 1 : 0;
 
         arch_printf("I2C scout: %d found, P3_0=%d\r\n", scout_found_count, scout_p30_level);
         scout_state = 4;
+
+        if (scout_temp_mode)
+                app_easy_timer(100, scout_temp_cb);
 }
 /* ---- end Phase 0a scout ---- */
 
@@ -354,6 +406,30 @@ void refreshMenu()
                         for(int i = 0; i < 4; i++)
                                 LED_Buffer[i] = 0x08; /* dash */
                         LED_Buffer[4] = numbers[scout_state];
+                }
+                else if(scout_temp_mode)
+                {
+                        /* v3 temp probe: alternate signed decimal and raw H/L hex */
+                        if(!scout_temp_ok)
+                        {
+                                for(int i = 0; i < 5; i++)
+                                        LED_Buffer[i] = 0x08; /* dash */
+                        }
+                        else if((counter_time / 4) % 2 == 0)
+                        {
+                                int8_t t = (int8_t)scout_temp_h;
+                                uint8_t mag = (t < 0) ? (uint8_t)(-t) : (uint8_t)t;
+                                if(t < 0)
+                                        LED_Buffer[0] = 0x08; /* minus */
+                                LED_Buff_setInt(mag, &LED_Buffer[2], 3);
+                        }
+                        else
+                        {
+                                LED_Buffer[1] = numbers[(scout_temp_h >> 4) & 0xF];
+                                LED_Buffer[2] = numbers[scout_temp_h & 0xF];
+                                LED_Buffer[3] = numbers[(scout_temp_l >> 4) & 0xF];
+                                LED_Buffer[4] = numbers[scout_temp_l & 0xF];
+                        }
                 }
                 else
                 {
