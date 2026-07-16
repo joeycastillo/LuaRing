@@ -41,6 +41,19 @@ static bool parse_onoff(const char *s, bool *out)
     return false;
 }
 
+// Bounded busy-poll: fine on the sim, which completes on the first poll.
+// The 3b GATT port must NOT inherit this loop — a slow ADC here would
+// spin without yielding to the BLE stack (invariant 2). Rework to
+// request-now/reply-on-complete when this file meets real hardware.
+static bool battery_poll_blocking(uint16_t *out_mv)
+{
+    bool done = false;
+    sr08_request_battery_read();
+    for (int i = 0; i < 1000 && !done; i++)
+        done = sr08_battery_read_complete(out_mv);
+    return done;
+}
+
 void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
 {
     char verb[24] = "", a1[16] = "", a2[16] = "";
@@ -138,12 +151,27 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
 
     } else if (strcmp(verb, "battery") == 0) {
         uint16_t mv = 0;
-        bool done = false;
-        sr08_request_battery_read();
-        for (int i = 0; i < 1000 && !done; i++)
-            done = sr08_battery_read_complete(&mv);
-        if (done) snprintf(reply, cap, "OK battery %u", (unsigned)mv);
-        else      snprintf(reply, cap, "ERR battery timeout");
+        if (battery_poll_blocking(&mv)) {
+            snprintf(reply, cap, "OK battery %u", (unsigned)mv);
+        } else {
+            snprintf(reply, cap, "ERR battery timeout");
+        }
+
+    } else if (strcmp(verb, "assert_battery") == 0) {
+        unsigned long want;
+        uint16_t mv = 0;
+        if (sscanf(a1, "%lu", &want) != 1 || want > 65535) {
+            snprintf(reply, cap, "ERR assert_battery needs <mv>");
+            return;
+        }
+        if (!battery_poll_blocking(&mv)) {
+            snprintf(reply, cap, "ERR assert_battery timeout");
+        } else if (mv == (uint16_t)want) {
+            snprintf(reply, cap, "OK assert_battery");
+        } else {
+            snprintf(reply, cap, "ERR assert_battery expected %lu actual %u",
+                     want, (unsigned)mv);
+        }
 
     } else {
         snprintf(reply, cap, "ERR unknown verb \"%s\"", verb);

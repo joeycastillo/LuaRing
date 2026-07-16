@@ -1,5 +1,6 @@
-# battery: request/complete round-trip through the sim knob
+# battery: request/complete round-trip through the sim knob, value pinned
 set_battery_mv 3820
 battery
+assert_battery 3820
 set_battery_mv 4200
-battery
+assert_battery 4200
