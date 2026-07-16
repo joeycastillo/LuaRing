@@ -9,6 +9,7 @@
 #include "hal/sim/sr08_hal_sim.h"
 #include "supervisor/proto.h"
 #include "supervisor/supervisor.h"
+#include "emulator/render.h"
 
 #define REPLY_CAP 128
 
@@ -22,13 +23,24 @@ static void reply_out(const char *reply)
     if (!interactive && strncmp(reply, "ERR", 3) == 0) exit(1);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    bool art_on = false, art_off = false;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--art") == 0)         art_on = true;
+        else if (strcmp(argv[i], "--no-art") == 0) art_off = true;
+        else {
+            fprintf(stderr, "usage: sr08emu [--art|--no-art]\n");
+            return 2;
+        }
+    }
     interactive = isatty(0);
 
     sr08_hal_init();
     supervisor_init();
     supervisor_step();
+    render_init(art_on, art_off);
+    render_update();
 
     char line[256], reply[REPLY_CAP];
     while (fgets(line, sizeof line, stdin)) {
@@ -39,6 +51,7 @@ int main(void)
 
         sr08_proto_handle_line(p, reply, sizeof reply);
         supervisor_step();
+        render_update();
         reply_out(reply);
     }
     return 0;
