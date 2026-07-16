@@ -128,6 +128,23 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
         sr08_display_power(on);
         snprintf(reply, cap, "OK poke_power");
 
+    } else if (strcmp(verb, "touch_down") == 0) {
+        sr08_touch_inject(true);
+        snprintf(reply, cap, "OK touch_down");
+
+    } else if (strcmp(verb, "touch_up") == 0) {
+        sr08_touch_inject(false);
+        snprintf(reply, cap, "OK touch_up");
+
+    } else if (strcmp(verb, "battery") == 0) {
+        uint16_t mv = 0;
+        bool done = false;
+        sr08_request_battery_read();
+        for (int i = 0; i < 1000 && !done; i++)
+            done = sr08_battery_read_complete(&mv);
+        if (done) snprintf(reply, cap, "OK battery %u", (unsigned)mv);
+        else      snprintf(reply, cap, "ERR battery timeout");
+
     } else {
         snprintf(reply, cap, "ERR unknown verb \"%s\"", verb);
     }

@@ -49,7 +49,42 @@ int main(int argc, char **argv)
         while (*p == ' ' || *p == '\t') p++;
         if (*p == '\0' || *p == '#') continue;   // not an executed line: no step
 
-        sr08_proto_handle_line(p, reply, sizeof reply);
+        char verb[24] = "";
+        (void)sscanf(p, "%23s", verb);
+
+        if (strcmp(verb, "wait") == 0) {
+            unsigned long ms;
+            if (sscanf(p, "wait %lu", &ms) == 1) {
+                sim_clock_advance((uint32_t)ms);
+                snprintf(reply, sizeof reply, "OK wait");
+            } else {
+                snprintf(reply, sizeof reply, "ERR wait needs <ms>");
+            }
+
+        } else if (strcmp(verb, "touch") == 0) {
+            unsigned long ms = 80;                    // default: a tap
+            char tmp[REPLY_CAP], arg[16] = "";
+            if (sscanf(p, "touch %15s", arg) == 1 && sscanf(arg, "%lu", &ms) != 1) {
+                snprintf(reply, sizeof reply, "ERR touch bad <ms>");
+            } else {
+                sr08_proto_handle_line("touch_down", tmp, sizeof tmp);
+                sim_clock_advance((uint32_t)ms);
+                sr08_proto_handle_line("touch_up", tmp, sizeof tmp);
+                snprintf(reply, sizeof reply, "OK touch");
+            }
+
+        } else if (strcmp(verb, "set_battery_mv") == 0) {
+            unsigned long mv;
+            if (sscanf(p, "set_battery_mv %lu", &mv) == 1 && mv <= 65535) {
+                sim_set_battery_mv((uint16_t)mv);
+                snprintf(reply, sizeof reply, "OK set_battery_mv");
+            } else {
+                snprintf(reply, sizeof reply, "ERR set_battery_mv needs <mv>");
+            }
+
+        } else {
+            sr08_proto_handle_line(p, reply, sizeof reply);
+        }
         supervisor_step();
         render_update();
         reply_out(reply);

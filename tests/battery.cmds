@@ -1,0 +1,5 @@
+# battery: request/complete round-trip through the sim knob
+set_battery_mv 3820
+battery
+set_battery_mv 4200
+battery
