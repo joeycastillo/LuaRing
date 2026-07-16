@@ -204,6 +204,15 @@ void refreshMenu()
                 current_menu = 0;
                 break;
         }
+        if(current_menu < 99)
+        {
+                // Icon bit-walk diagnostic: the center digit names the bit
+                // (0..6) currently driven on the icon column, ~1s per step.
+                uint8_t walk_bit = (counter_time / 2) % 7;
+                memset(LED_Buffer,0x00,sizeof(LED_Buffer));
+                LED_Buffer[2] = numbers[walk_bit];
+                LED_Buffer[5] = 1 << walk_bit;
+        }
 }
 
 static void timer_cb(void)
@@ -354,7 +363,10 @@ void on_suotar_status_change(const uint8_t suotar_event)
     if(suotar_event == SUOTAR_START)
     {
         current_menu = 99;
-        LED_GPIO_mode(1);
+        // Display scanning (timer0 ISR banging 13 GPIOs in active mode)
+        // makes SUOTA transfers flaky; blank the screen for the upload.
+        // A button press still shows _OTA; SUOTAR_END still shows _DONE.
+        LED_GPIO_mode(0);
     }
     if (suotar_event == SUOTAR_END)
     {

@@ -10,7 +10,8 @@ RING_SRCS :=   # empty until Phase 0 / 3b
 HDRS := $(shell find src -name '*.h')
 BIN  := build/sr08emu
 
-.PHONY: all test clean
+.DEFAULT_GOAL := all
+.PHONY: all test test-tools clean
 
 all: $(BIN)
 
@@ -18,7 +19,7 @@ $(BIN): $(CORE_SRCS) $(GUEST_SRCS) $(SIM_SRCS) $(HDRS) Makefile
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(SANFLAGS) -o $@ $(CORE_SRCS) $(GUEST_SRCS) $(SIM_SRCS)
 
-test: $(BIN)
+test: $(BIN) test-tools
 	@fail=0; \
 	for t in tests/*.cmds; do \
 		if $(BIN) < $$t >/dev/null 2>&1; then echo "PASS $$t"; \
@@ -26,5 +27,14 @@ test: $(BIN)
 	done; \
 	exit $$fail
 
+test-tools:
+	@set -e; for t in tests/tools/*_test.py tests/tools/*_test.sh; do \
+		[ -e "$$t" ] || continue; \
+		case $$t in *.py) python3 $$t;; *.sh) sh $$t;; esac; \
+		echo "PASS $$t"; \
+	done
+
 clean:
 	rm -rf build
+
+include mk/target.mk
