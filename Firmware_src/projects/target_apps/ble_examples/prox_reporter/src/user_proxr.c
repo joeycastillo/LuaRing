@@ -145,7 +145,10 @@ void LED_Buff_setInt(uint32_t inputNum, unsigned char *LED_Buf, int lenInt) {
 static uint8_t scout_found[SCOUT_MAX_FOUND];
 static uint8_t scout_found_count = 0;
 static uint8_t scout_p30_level = 0;
-static uint8_t scout_done = 0;
+/* 0 timer-never-fired, 1 entered, 2 bus ok, 3 sweeping, 4 done, 9 bus stuck low */
+static uint8_t scout_state = 0;
+static uint8_t scout_scl_level = 0;
+static uint8_t scout_sda_level = 0;
 
 static void scout_bus_recovery(void)
 {
@@ -169,12 +172,29 @@ static void scout_bus_recovery(void)
 
 static void scout_scan_cb(void)
 {
+        scout_state = 1;
+
         /* P3_0 is the one unlabeled pin (suspected sensor enable/interrupt).
            v1 observes it and never drives it. */
         GPIO_ConfigurePin(GPIO_PORT_3, GPIO_PIN_0, INPUT, PID_GPIO, false);
         scout_p30_level = GPIO_GetPinStatus(GPIO_PORT_3, GPIO_PIN_0) ? 1 : 0;
 
         scout_bus_recovery();
+
+        /* Precheck: with pull-ups, both lines must idle high. An unpowered
+           slave clamps them low through its ESD diodes -- in that case skip
+           the sweep entirely (the sync receive would spin forever). */
+        GPIO_ConfigurePin(I2C_SCL_PORT, I2C_SCL_PIN, INPUT_PULLUP, PID_GPIO, false);
+        GPIO_ConfigurePin(I2C_SDA_PORT, I2C_SDA_PIN, INPUT_PULLUP, PID_GPIO, false);
+        arch_asm_delay_us(50);
+        scout_scl_level = GPIO_GetPinStatus(I2C_SCL_PORT, I2C_SCL_PIN) ? 1 : 0;
+        scout_sda_level = GPIO_GetPinStatus(I2C_SDA_PORT, I2C_SDA_PIN) ? 1 : 0;
+        if (!scout_scl_level || !scout_sda_level)
+        {
+                scout_state = 9;
+                return;
+        }
+        scout_state = 2;
 
         GPIO_ConfigurePin(I2C_SCL_PORT, I2C_SCL_PIN, INPUT_PULLUP, PID_I2C_SCL, false);
         GPIO_ConfigurePin(I2C_SDA_PORT, I2C_SDA_PIN, INPUT_PULLUP, PID_I2C_SDA, false);
@@ -193,6 +213,7 @@ static void scout_scan_cb(void)
                 .rx_fifo_level = 1,
         };
         i2c_init(&scout_i2c_cfg);
+        scout_state = 3;
 
         for (uint16_t addr = SCOUT_ADDR_FIRST; addr <= SCOUT_ADDR_LAST; addr++)
         {
@@ -210,7 +231,7 @@ static void scout_scan_cb(void)
         }
 
         arch_printf("I2C scout: %d found, P3_0=%d\r\n", scout_found_count, scout_p30_level);
-        scout_done = 1;
+        scout_state = 4;
 }
 /* ---- end Phase 0a scout ---- */
 
@@ -288,10 +309,19 @@ void refreshMenu()
                 /* I2C scout results (Phase 0a). Dashes until the scan runs,
                    then ~2 s pages: [count | P3_0], then one page per address. */
                 memset(LED_Buffer,0x00,sizeof(LED_Buffer));
-                if(!scout_done)
+                if(scout_state == 9)
                 {
-                        for(int i = 0; i < 5; i++)
+                        /* bus stuck low: E + SCL,SDA levels */
+                        LED_Buffer[0] = numbers[14];
+                        LED_Buffer[2] = numbers[scout_scl_level];
+                        LED_Buffer[3] = numbers[scout_sda_level];
+                }
+                else if(scout_state != 4)
+                {
+                        /* progress: dashes + state digit (0 = timer never fired) */
+                        for(int i = 0; i < 4; i++)
                                 LED_Buffer[i] = 0x08; /* dash */
+                        LED_Buffer[4] = numbers[scout_state];
                 }
                 else
                 {
@@ -391,7 +421,21 @@ void user_app_on_init(void)
      default_app_on_init();
      arch_printf("Booted now\r\n");
      LED_GPIO_mode(1);
-     app_easy_timer(SCOUT_TIMER_DELAY, scout_scan_cb);
+}
+
+void user_app_on_set_dev_config_complete(void)
+{
+        /* Scout trigger. Registered here, NOT in user_app_on_init: the timer
+           registered there never fired (bench 2026-07-16) -- on_init runs
+           before TASK_APP message processing is live. This hook runs in task
+           context during the boot GAPM chain. */
+        static uint8_t scout_timer_armed = 0;
+        if (!scout_timer_armed)
+        {
+                scout_timer_armed = 1;
+                app_easy_timer(SCOUT_TIMER_DELAY, scout_scan_cb);
+        }
+        default_app_on_set_dev_config_complete();
 }
 
 static void app_button_press_cb(void)
