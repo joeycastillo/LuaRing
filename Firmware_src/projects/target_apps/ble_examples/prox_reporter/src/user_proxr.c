@@ -204,7 +204,15 @@ void refreshMenu()
                 current_menu = 0;
                 break;
         }
-        LED_Buffer[5] = 1 << (counter_time % 7);
+        if(current_menu < 99)
+        {
+                // Icon bit-walk diagnostic: the center digit names the bit
+                // (0..6) currently driven on the icon column, ~1s per step.
+                uint8_t walk_bit = (counter_time / 2) % 7;
+                memset(LED_Buffer,0x00,sizeof(LED_Buffer));
+                LED_Buffer[2] = numbers[walk_bit];
+                LED_Buffer[5] = 1 << walk_bit;
+        }
 }
 
 static void timer_cb(void)
