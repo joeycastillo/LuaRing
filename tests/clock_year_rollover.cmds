@@ -1,0 +1,5 @@
+# year boundary: Dec 31 23:59:55 + 5s -> Jan 1 (year carry)
+set_time 2026 12 31 23 59 55
+wait 5000
+touch
+assert_display 7724007724

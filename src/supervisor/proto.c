@@ -5,7 +5,9 @@
 #include <string.h>
 
 #include "hal/sr08_hal.h"
+#include "supervisor/clock.h"
 #include "supervisor/proto.h"
+#include "supervisor/script_api_sup.h"
 
 static int hex_nibble(char c)
 {
@@ -39,19 +41,6 @@ static bool parse_onoff(const char *s, bool *out)
     if (strcmp(s, "on") == 0)  { *out = true;  return true; }
     if (strcmp(s, "off") == 0) { *out = false; return true; }
     return false;
-}
-
-// Bounded busy-poll: fine on the sim, which completes on the first poll.
-// The 3b GATT port must NOT inherit this loop — a slow ADC here would
-// spin without yielding to the BLE stack (invariant 2). Rework to
-// request-now/reply-on-complete when this file meets real hardware.
-static bool battery_poll_blocking(uint16_t *out_mv)
-{
-    bool done = false;
-    sr08_request_battery_read();
-    for (int i = 0; i < 1000 && !done; i++)
-        done = sr08_battery_read_complete(out_mv);
-    return done;
 }
 
 void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
@@ -151,7 +140,7 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
 
     } else if (strcmp(verb, "battery") == 0) {
         uint16_t mv = 0;
-        if (battery_poll_blocking(&mv)) {
+        if (sapi_battery_force(&mv)) {
             snprintf(reply, cap, "OK battery %u", (unsigned)mv);
         } else {
             snprintf(reply, cap, "ERR battery timeout");
@@ -164,13 +153,40 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
             snprintf(reply, cap, "ERR assert_battery needs <mv>");
             return;
         }
-        if (!battery_poll_blocking(&mv)) {
+        if (!sapi_battery_force(&mv)) {
             snprintf(reply, cap, "ERR assert_battery timeout");
         } else if (mv == (uint16_t)want) {
             snprintf(reply, cap, "OK assert_battery");
         } else {
             snprintf(reply, cap, "ERR assert_battery expected %lu actual %u",
                      want, (unsigned)mv);
+        }
+
+    } else if (strcmp(verb, "set_time") == 0) {
+        unsigned long y, mo, d, h, mi, s;
+        if (sscanf(line, "%*s %lu %lu %lu %lu %lu %lu",
+                   &y, &mo, &d, &h, &mi, &s) == 6
+            && y <= 65535u && mo <= 255u && d <= 255u
+            && h <= 255u && mi <= 255u && s <= 255u
+            && clock_set((uint16_t)y, (uint8_t)mo, (uint8_t)d,
+                         (uint8_t)h, (uint8_t)mi, (uint8_t)s)) {
+            sapi_raise_event();   // a stale guest deadline must not survive this
+            snprintf(reply, cap, "OK set_time");
+        } else {
+            snprintf(reply, cap, "ERR set_time invalid date/time");
+        }
+
+    } else if (strcmp(verb, "text") == 0) {
+        const char *arg = line + strlen(verb);  // past the verb token
+        while (*arg == ' ' || *arg == '\t') arg++;
+        if (*arg == '\0') {
+            snprintf(reply, cap, "ERR text needs <string>");
+        } else if (strlen(arg) > 32) {
+            snprintf(reply, cap, "ERR text too long (max 32)");
+        } else if (sapi_push_text(arg)) {
+            snprintf(reply, cap, "OK text");
+        } else {
+            snprintf(reply, cap, "ERR text rejected");
         }
 
     } else {

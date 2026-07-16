@@ -1,0 +1,3 @@
+# set_time: valid dates accepted (validation ERR-path checked manually in Task 3)
+set_time 2026 7 16 8 45 0
+set_time 2028 2 29 23 59 59

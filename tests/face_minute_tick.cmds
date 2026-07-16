@@ -1,0 +1,5 @@
+# the clock ticks while displayed, inside the timeout window (spec §7.3)
+set_time 2026 7 16 8 44 55
+assert_display 777F002E2E
+wait 5000
+assert_display 777F002E6B

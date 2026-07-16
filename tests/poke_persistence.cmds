@@ -1,8 +1,8 @@
-# poke persists across display/wait; the next gesture redraws (spec §9 item 5)
+# poke persists; reclaimed only when guest content changes (P3a-12)
 poke 3F5A580000
 assert_display 3F5A580000
 display
 wait 500
 assert_display 3F5A580000
-touch
-assert_display 0000000024
+text JOEY
+assert_display 64785B6E00

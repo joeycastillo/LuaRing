@@ -1,0 +1,5 @@
+# month boundary: Jan 31 23:59:55 + 5s -> Feb 1 (clock.c normalize)
+set_time 2026 1 31 23 59 55
+wait 5000
+touch
+assert_display 775D007724

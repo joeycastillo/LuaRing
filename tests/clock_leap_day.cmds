@@ -1,0 +1,5 @@
+# leap year: Feb 28 2028 23:59:55 + 5s -> Feb 29, not Mar 1
+set_time 2028 2 28 23 59 55
+wait 5000
+touch
+assert_display 775D005D6F

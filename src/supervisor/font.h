@@ -9,4 +9,9 @@
 // Index 11 ('b') is 0x7A — ATC's table has 0x3A, which renders 'h'.
 extern const uint8_t SR08_FONT_HEX[16];
 
+// ASCII -> segments, best-effort (spec §6.2). Lowercase folds up.
+// K M W X and anything unmapped render blank; O renders as lowercase o
+// to stay distinct from zero.
+uint8_t font_glyph(char c);
+
 #endif
