@@ -1,0 +1,134 @@
+// proto.c — device verbs. Includes sr08_hal.h and nothing backend-specific.
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "hal/sr08_hal.h"
+#include "supervisor/proto.h"
+
+static int hex_nibble(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+// Exactly 10 hex chars -> 5 bytes.
+static bool parse_hex5(const char *s, uint8_t out[5])
+{
+    for (int i = 0; i < 5; i++) {
+        int hi = hex_nibble(s[2 * i]);
+        int lo = hex_nibble(s[2 * i + 1]);
+        if (hi < 0 || lo < 0) return false;
+        out[i] = (uint8_t)((hi << 4) | lo);
+    }
+    return s[10] == '\0';
+}
+
+static bool parse_bool01(const char *s, bool *out)
+{
+    if (strcmp(s, "1") == 0) { *out = true;  return true; }
+    if (strcmp(s, "0") == 0) { *out = false; return true; }
+    return false;
+}
+
+static bool parse_onoff(const char *s, bool *out)
+{
+    if (strcmp(s, "on") == 0)  { *out = true;  return true; }
+    if (strcmp(s, "off") == 0) { *out = false; return true; }
+    return false;
+}
+
+void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
+{
+    char verb[24] = "", a1[16] = "", a2[16] = "";
+    (void)sscanf(line, "%23s %15s %15s", verb, a1, a2);
+
+    if (strcmp(verb, "display") == 0) {
+        uint8_t s[5];
+        bool h, sh;
+        sr08_display_read(s);
+        sr08_icons_read(&h, &sh);
+        snprintf(reply, cap,
+                 "OK display %02X %02X %02X %02X %02X | heart=%d shoes=%d | power=%s",
+                 s[0], s[1], s[2], s[3], s[4], (int)h, (int)sh,
+                 sr08_power_read() ? "on" : "off");
+
+    } else if (strcmp(verb, "assert_display") == 0) {
+        uint8_t want[5], got[5];
+        if (!parse_hex5(a1, want)) {
+            snprintf(reply, cap, "ERR assert_display needs 10 hex chars");
+            return;
+        }
+        sr08_display_read(got);
+        if (memcmp(want, got, 5) == 0) {
+            snprintf(reply, cap, "OK assert_display");
+        } else {
+            snprintf(reply, cap,
+                     "ERR assert_display expected %02X %02X %02X %02X %02X "
+                     "actual %02X %02X %02X %02X %02X",
+                     want[0], want[1], want[2], want[3], want[4],
+                     got[0], got[1], got[2], got[3], got[4]);
+        }
+
+    } else if (strcmp(verb, "assert_icons") == 0) {
+        bool wh, ws, h, sh;
+        if (!parse_bool01(a1, &wh) || !parse_bool01(a2, &ws)) {
+            snprintf(reply, cap, "ERR assert_icons needs <h> <s> as 1|0");
+            return;
+        }
+        sr08_icons_read(&h, &sh);
+        if (h == wh && sh == ws) {
+            snprintf(reply, cap, "OK assert_icons");
+        } else {
+            snprintf(reply, cap,
+                     "ERR assert_icons expected heart=%d shoes=%d actual heart=%d shoes=%d",
+                     (int)wh, (int)ws, (int)h, (int)sh);
+        }
+
+    } else if (strcmp(verb, "assert_power") == 0) {
+        bool want;
+        if (!parse_onoff(a1, &want)) {
+            snprintf(reply, cap, "ERR assert_power needs on|off");
+            return;
+        }
+        if (sr08_power_read() == want) {
+            snprintf(reply, cap, "OK assert_power");
+        } else {
+            snprintf(reply, cap, "ERR assert_power expected %s actual %s",
+                     want ? "on" : "off", sr08_power_read() ? "on" : "off");
+        }
+
+    } else if (strcmp(verb, "poke") == 0) {
+        uint8_t s[5];
+        if (!parse_hex5(a1, s)) {
+            snprintf(reply, cap, "ERR poke needs 10 hex chars");
+            return;
+        }
+        sr08_display_write(s);
+        snprintf(reply, cap, "OK poke");
+
+    } else if (strcmp(verb, "poke_icons") == 0) {
+        bool h, sh;
+        if (!parse_bool01(a1, &h) || !parse_bool01(a2, &sh)) {
+            snprintf(reply, cap, "ERR poke_icons needs <h> <s> as 1|0");
+            return;
+        }
+        sr08_icons_write(h, sh);
+        snprintf(reply, cap, "OK poke_icons");
+
+    } else if (strcmp(verb, "poke_power") == 0) {
+        bool on;
+        if (!parse_onoff(a1, &on)) {
+            snprintf(reply, cap, "ERR poke_power needs on|off");
+            return;
+        }
+        sr08_display_power(on);
+        snprintf(reply, cap, "OK poke_power");
+
+    } else {
+        snprintf(reply, cap, "ERR unknown verb \"%s\"", verb);
+    }
+}

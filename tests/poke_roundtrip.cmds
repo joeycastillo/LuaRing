@@ -1,0 +1,13 @@
+# poke family round-trips through display state (spec §9 item 5, plumbing half)
+poke 3F5A580000
+assert_display 3F5A580000
+display
+poke_icons 1 0
+assert_icons 1 0
+poke_icons 0 1
+assert_icons 0 1
+poke_power off
+assert_power off
+poke_power on
+assert_power on
+assert_display 3F5A580000
