@@ -149,6 +149,10 @@ static uint8_t scout_p30_level = 0;
 static uint8_t scout_state = 0;
 static uint8_t scout_scl_level = 0;
 static uint8_t scout_sda_level = 0;
+static uint8_t scout_reg00[SCOUT_MAX_FOUND];
+static uint8_t scout_reg00_ok[SCOUT_MAX_FOUND];
+static uint8_t scout_reg0f[SCOUT_MAX_FOUND];
+static uint8_t scout_reg0f_ok[SCOUT_MAX_FOUND];
 
 static void scout_bus_recovery(void)
 {
@@ -168,6 +172,18 @@ static void scout_bus_recovery(void)
         arch_asm_delay_us(10);
         GPIO_ConfigurePin(I2C_SDA_PORT, I2C_SDA_PIN, OUTPUT, PID_GPIO, true);
         arch_asm_delay_us(10);
+}
+
+static uint8_t scout_read_reg(uint8_t reg, uint8_t *val)
+{
+        /* write register pointer, then read one byte; both legs are
+           bounded by the hardware abort mechanism, same as the sweep */
+        i2c_abort_t abrt = I2C_ABORT_NONE;
+        i2c_master_transmit_buffer_sync(&reg, 1, &abrt, I2C_F_NONE);
+        if (abrt != I2C_ABORT_NONE)
+                return 0;
+        i2c_master_receive_buffer_sync(val, 1, &abrt, I2C_F_NONE);
+        return abrt == I2C_ABORT_NONE;
 }
 
 static void scout_scan_cb(void)
@@ -229,6 +245,22 @@ static void scout_scan_cb(void)
                 if (abrt == I2C_ABORT_NONE && scout_found_count < SCOUT_MAX_FOUND)
                         scout_found[scout_found_count++] = (uint8_t)addr;
         }
+
+        /* v2: identifying registers -- 0x00 (Bosch-style chip id) and
+           0x0F (ST-style WHO_AM_I) -- from each found device. */
+        for (uint8_t d = 0; d < scout_found_count; d++)
+        {
+                i2c_set_controller_status(I2C_CONTROLLER_DISABLE);
+                while (i2c_get_controller_status() != I2C_CONTROLLER_DISABLE);
+                i2c_set_target_address(scout_found[d]);
+                i2c_set_controller_status(I2C_CONTROLLER_ENABLE);
+
+                scout_reg00_ok[d] = scout_read_reg(0x00, &scout_reg00[d]);
+                scout_reg0f_ok[d] = scout_read_reg(0x0F, &scout_reg0f[d]);
+        }
+
+        /* re-sample P3_0 after all the bus activity */
+        scout_p30_level = GPIO_GetPinStatus(GPIO_PORT_3, GPIO_PIN_0) ? 1 : 0;
 
         arch_printf("I2C scout: %d found, P3_0=%d\r\n", scout_found_count, scout_p30_level);
         scout_state = 4;
@@ -325,7 +357,9 @@ void refreshMenu()
                 }
                 else
                 {
-                        uint8_t page = (counter_time / 4) % (scout_found_count + 1);
+                        /* pages: summary, then per device: address, reg00, reg0F
+                           (marker digit in position 1: 0 or F) */
+                        uint8_t page = (counter_time / 4) % (scout_found_count * 3 + 1);
                         if(page == 0)
                         {
                                 LED_Buffer[0] = numbers[scout_found_count];
@@ -333,10 +367,31 @@ void refreshMenu()
                         }
                         else
                         {
-                                uint8_t a = scout_found[page - 1];
-                                LED_Buffer[0] = numbers[page];
-                                LED_Buffer[2] = numbers[(a >> 4) & 0xF];
-                                LED_Buffer[3] = numbers[a & 0xF];
+                                uint8_t d = (page - 1) / 3;
+                                uint8_t k = (page - 1) % 3;
+                                LED_Buffer[0] = numbers[d + 1];
+                                if(k == 0)
+                                {
+                                        uint8_t a = scout_found[d];
+                                        LED_Buffer[2] = numbers[(a >> 4) & 0xF];
+                                        LED_Buffer[3] = numbers[a & 0xF];
+                                }
+                                else
+                                {
+                                        uint8_t ok  = (k == 1) ? scout_reg00_ok[d] : scout_reg0f_ok[d];
+                                        uint8_t val = (k == 1) ? scout_reg00[d]    : scout_reg0f[d];
+                                        LED_Buffer[1] = numbers[(k == 1) ? 0 : 15];
+                                        if(ok)
+                                        {
+                                                LED_Buffer[3] = numbers[(val >> 4) & 0xF];
+                                                LED_Buffer[4] = numbers[val & 0xF];
+                                        }
+                                        else
+                                        {
+                                                LED_Buffer[3] = 0x08;
+                                                LED_Buffer[4] = 0x08;
+                                        }
+                                }
                         }
                 }
         }
