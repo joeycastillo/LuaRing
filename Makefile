@@ -11,7 +11,7 @@ HDRS := $(shell find src -name '*.h')
 BIN  := build/sr08emu
 
 .DEFAULT_GOAL := all
-.PHONY: all test test-tools clean
+.PHONY: all test test-tools scan flash clean
 
 all: $(BIN)
 
@@ -33,6 +33,12 @@ test-tools:
 		case $$t in *.py) python3 $$t;; *.sh) sh $$t;; esac; \
 		echo "PASS $$t"; \
 	done
+
+scan:
+	uv run --project tools/suota sr08 scan
+
+flash: ota
+	uv run --project tools/suota sr08 push build/target/output.bin $(if $(RING),--device "$(RING)",) $(if $(FLASH_YES),--yes,)
 
 clean:
 	rm -rf build

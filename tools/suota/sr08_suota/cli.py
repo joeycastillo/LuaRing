@@ -11,6 +11,8 @@ import datetime
 import logging
 import os
 
+from bleak.exc import BleakError
+
 from . import image, transport
 
 LOG_DIR = os.path.join("docs", "bench-logs")
@@ -127,6 +129,6 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         log.error("interrupted by user")
         return 130
-    except (image.ImageError, transport.DeviceError, transport.PushError) as e:
+    except (image.ImageError, transport.DeviceError, transport.PushError, BleakError) as e:
         log.error("%s", e)
         return 1
