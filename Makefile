@@ -3,6 +3,7 @@ CFLAGS   := -std=c99 -Wall -Wextra -Werror -pedantic -g -Isrc
 SANFLAGS := -fsanitize=address,undefined
 
 CORE_SRCS := $(wildcard src/supervisor/*.c)
+GUEST_SRCS := $(wildcard src/guest/*.c)
 SIM_SRCS  := $(wildcard src/hal/sim/*.c) $(wildcard src/emulator/*.c)
 RING_SRCS :=   # empty until Phase 0 / 3b
 
@@ -13,9 +14,9 @@ BIN  := build/sr08emu
 
 all: $(BIN)
 
-$(BIN): $(CORE_SRCS) $(SIM_SRCS) $(HDRS) Makefile
+$(BIN): $(CORE_SRCS) $(GUEST_SRCS) $(SIM_SRCS) $(HDRS) Makefile
 	@mkdir -p build
-	$(CC) $(CFLAGS) $(SANFLAGS) -o $@ $(CORE_SRCS) $(SIM_SRCS)
+	$(CC) $(CFLAGS) $(SANFLAGS) -o $@ $(CORE_SRCS) $(GUEST_SRCS) $(SIM_SRCS)
 
 test: $(BIN)
 	@fail=0; \

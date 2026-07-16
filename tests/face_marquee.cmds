@@ -1,0 +1,7 @@
+# marquee: window advances one char per 400ms; 3-space wrap gap (spec §4.3)
+text HELLO JOEY
+assert_display 3E5B525278
+wait 400
+assert_display 5B52527800
+wait 400
+assert_display 5252780064

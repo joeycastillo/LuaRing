@@ -1,4 +1,0 @@
-# boot: counter shows 0 right-aligned, icons dark, power on (spec §9 item 1)
-assert_display 0000000077
-assert_icons 0 0
-assert_power on

@@ -1,6 +1,6 @@
-# repeated reads change nothing (spec §4.3, §9 item 7)
+# repeated reads change nothing (spec §4.3 parent / P2)
 display
 display
-assert_display 0000000077
+assert_display 6B18777F00
 display
-assert_display 0000000077
+assert_display 6B18777F00
