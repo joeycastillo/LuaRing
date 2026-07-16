@@ -204,6 +204,7 @@ void refreshMenu()
                 current_menu = 0;
                 break;
         }
+        LED_Buffer[5] = 1 << (counter_time % 7);
 }
 
 static void timer_cb(void)
