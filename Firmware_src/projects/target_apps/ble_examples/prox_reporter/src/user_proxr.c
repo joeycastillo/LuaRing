@@ -4,6 +4,7 @@
 #include "user_periph_setup.h"
 #include "wkupct_quadec.h"
 #include "app_easy_msg_utils.h"
+#include "app_easy_timer.h"
 #include "gpio.h"
 #include "app_security.h"
 #include "user_proxr.h"
@@ -288,12 +289,91 @@ static void app_resume_system_from_sleep(void)
 }
 
 
+/* ---- Phase 0a: I2C bus scout (disposable diagnostic; spec 2026-07-16) ---- */
+#define SCOUT_TIMER_DELAY   300  /* app_easy_timer 10 ms units -> 3 s after boot */
+#define SCOUT_ADDR_FIRST    0x08
+#define SCOUT_ADDR_LAST     0x77
+#define SCOUT_MAX_FOUND     8
+
+static uint8_t scout_found[SCOUT_MAX_FOUND];
+static uint8_t scout_found_count = 0;
+static uint8_t scout_p30_level = 0;
+static uint8_t scout_done = 0;
+
+static void scout_bus_recovery(void)
+{
+        /* Nine SCL clocks with SDA released, then a STOP: frees a slave wedged
+           mid-transaction (I2C spec 3.1.16; the libros i2c_bus_recovery pattern).
+           Clock stretching is the one failure the controller cannot bound. */
+        GPIO_ConfigurePin(I2C_SDA_PORT, I2C_SDA_PIN, INPUT_PULLUP, PID_GPIO, true);
+        GPIO_ConfigurePin(I2C_SCL_PORT, I2C_SCL_PIN, OUTPUT, PID_GPIO, true);
+        for (int i = 0; i < 9; i++)
+        {
+                GPIO_SetInactive(I2C_SCL_PORT, I2C_SCL_PIN);
+                arch_asm_delay_us(10);
+                GPIO_SetActive(I2C_SCL_PORT, I2C_SCL_PIN);
+                arch_asm_delay_us(10);
+        }
+        GPIO_ConfigurePin(I2C_SDA_PORT, I2C_SDA_PIN, OUTPUT, PID_GPIO, false);
+        arch_asm_delay_us(10);
+        GPIO_ConfigurePin(I2C_SDA_PORT, I2C_SDA_PIN, OUTPUT, PID_GPIO, true);
+        arch_asm_delay_us(10);
+}
+
+static void scout_scan_cb(void)
+{
+        /* P3_0 is the one unlabeled pin (suspected sensor enable/interrupt).
+           v1 observes it and never drives it. */
+        GPIO_ConfigurePin(GPIO_PORT_3, GPIO_PIN_0, INPUT, PID_GPIO, false);
+        scout_p30_level = GPIO_GetPinStatus(GPIO_PORT_3, GPIO_PIN_0) ? 1 : 0;
+
+        scout_bus_recovery();
+
+        GPIO_ConfigurePin(I2C_SCL_PORT, I2C_SCL_PIN, INPUT_PULLUP, PID_I2C_SCL, false);
+        GPIO_ConfigurePin(I2C_SDA_PORT, I2C_SDA_PIN, INPUT_PULLUP, PID_I2C_SDA, false);
+
+        /* Standard mode (100 kHz): gentler on unknown pull-ups than fast mode.
+           Counts: 16 MHz APB, DW offsets -8/-1 on a 5 us half-period. */
+        static const i2c_cfg_t scout_i2c_cfg = {
+                .clock_cfg = { .ss_hcnt = 0x48, .ss_lcnt = 0x4F,
+                               .fs_hcnt = 0x08, .fs_lcnt = 0x17 },
+                .restart_en = I2C_RESTART_ENABLE,
+                .speed = I2C_SPEED_STANDARD,
+                .mode = I2C_MODE_MASTER,
+                .addr_mode = I2C_ADDRESSING_7B,
+                .address = SCOUT_ADDR_FIRST,
+                .tx_fifo_level = 1,
+                .rx_fifo_level = 1,
+        };
+        i2c_init(&scout_i2c_cfg);
+
+        for (uint16_t addr = SCOUT_ADDR_FIRST; addr <= SCOUT_ADDR_LAST; addr++)
+        {
+                /* TAR may only change while the controller is disabled (i2c.h) */
+                i2c_set_controller_status(I2C_CONTROLLER_DISABLE);
+                while (i2c_get_controller_status() != I2C_CONTROLLER_DISABLE);
+                i2c_set_target_address(addr);
+                i2c_set_controller_status(I2C_CONTROLLER_ENABLE);
+
+                uint8_t byte;
+                i2c_abort_t abrt = I2C_ABORT_NONE;
+                i2c_master_receive_buffer_sync(&byte, 1, &abrt, I2C_F_NONE);
+                if (abrt == I2C_ABORT_NONE && scout_found_count < SCOUT_MAX_FOUND)
+                        scout_found[scout_found_count++] = (uint8_t)addr;
+        }
+
+        arch_printf("I2C scout: %d found, P3_0=%d\r\n", scout_found_count, scout_p30_level);
+        scout_done = 1;
+}
+/* ---- end Phase 0a scout ---- */
+
 void user_app_on_init(void)
 {
 
      default_app_on_init();
      arch_printf("Booted now\r\n");
      LED_GPIO_mode(1);
+     app_easy_timer(SCOUT_TIMER_DELAY, scout_scan_cb);
 }
 
 static void app_button_press_cb(void)
