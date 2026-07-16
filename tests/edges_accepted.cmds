@@ -1,0 +1,7 @@
+# raw edges and time are accepted (recognizer arrives in Task 5)
+touch_down
+wait 100
+touch_up
+touch
+touch 900
+wait 0

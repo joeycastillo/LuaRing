@@ -1,0 +1,14 @@
+# heart mirrors contact; hold past threshold long-taps without release (spec §9 item 4)
+assert_icons 0 0
+touch_down
+assert_icons 1 0
+wait 100
+assert_icons 1 0
+touch_up
+assert_icons 0 0
+touch_down
+wait 700
+assert_icons 1 0
+touch_up
+assert_icons 0 0
+assert_display 0000000077
