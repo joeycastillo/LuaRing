@@ -36,3 +36,5 @@ test-tools:
 
 clean:
 	rm -rf build
+
+include mk/target.mk
