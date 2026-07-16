@@ -1,0 +1,8 @@
+# spec §9 items 1, 6 together: boot state then battery round-trip
+assert_display 0000000077
+assert_icons 0 0
+assert_power on
+set_battery_mv 4100
+battery
+touch
+assert_display 0000000024
