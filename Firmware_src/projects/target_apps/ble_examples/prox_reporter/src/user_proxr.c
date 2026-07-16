@@ -136,159 +136,6 @@ void LED_Buff_setInt(uint32_t inputNum, unsigned char *LED_Buf, int lenInt) {
     }
 }
 
-void refreshMenu()
-{
-        calcTime();
-
-        // Switch-Case für verschiedene Menüs
-        switch(current_menu)
-        {
-            case 0: // Menü 1: Systemzeit (Original)
-                LED_Buff_setInt(lld_evt_time_get()/100, LED_Buffer, 5);
-                break;
-
-            case 1: // Menü 2: Eigener counter_time
-                LED_Buff_setInt(counter_time, LED_Buffer, 5);
-                break;
-                //LED_Buff_setInt(realUnix, LED_Buffer, 5);
-
-            case 2:// __ATC
-                    // A:0x01, F:0x02, B:0x04, G:0x08, E:0x10, C:0x20, D:0x40
-                    static const uint8_t anim8[] = {
-                        0x01, // Segment A
-                        0x04, // Segment B
-                        0x08, // Segment G
-                        0x10, // Segment E
-                        0x40, // Segment D
-                        0x20, // Segment C
-                        0x08, // Segment G
-                        0x02  // Segment F
-                    };
-                    uint8_t anim_index = counter_time % 8;
-
-                    LED_Buffer[0] = anim8[anim_index];
-                    LED_Buffer[1] = 0x00;
-                    LED_Buffer[2] = 0x3F;
-                    LED_Buffer[3] = 0x5A;
-                    LED_Buffer[4] = 0x58;
-                break;
-            case 99:// __OTA
-                    LED_Buffer[0] = 0x00;
-                    LED_Buffer[1] = 0x00;
-                    LED_Buffer[2] = 0x77;
-                    LED_Buffer[3] = 0x5A;
-                    LED_Buffer[4] = 0x3F;
-                break;
-            case 100:// _DONE
-                    LED_Buffer[0] = 0x00;
-                    LED_Buffer[1] = 0x7C;
-                    LED_Buffer[2] = 0x78;
-                    LED_Buffer[3] = 0x38;
-                    LED_Buffer[4] = 0x5B;
-                break;
-            case 101:// BLE 0
-                    LED_Buffer[0] = 0x7A;
-                    LED_Buffer[1] = 0x52;
-                    LED_Buffer[2] = 0x5B;
-                    LED_Buffer[3] = 0x00;
-                    LED_Buffer[4] = 0x77;
-                break;
-            case 102:// BLE 1
-                    LED_Buffer[0] = 0x7A;
-                    LED_Buffer[1] = 0x52;
-                    LED_Buffer[2] = 0x5B;
-                    LED_Buffer[3] = 0x00;
-                    LED_Buffer[4] = 0x24;
-                break;
-
-            default:
-                current_menu = 0;
-                break;
-        }
-        if(current_menu < 99)
-        {
-                // Icon bit-walk diagnostic: the center digit names the bit
-                // (0..6) currently driven on the icon column, ~1s per step.
-                uint8_t walk_bit = (counter_time / 2) % 7;
-                memset(LED_Buffer,0x00,sizeof(LED_Buffer));
-                LED_Buffer[2] = numbers[walk_bit];
-                LED_Buffer[5] = 1 << walk_bit;
-        }
-}
-
-static void timer_cb(void)
-{
-        if(LED_Display_state){
-                GPIO_SetActive( theLedGpiosHigh[current_line].port, theLedGpiosHigh[current_line].pin );
-                current_line++;
-                current_line%=6;
-                if(current_line == 0)
-                {
-                        counter_ms++;
-                        if(counter_ms >=55)// every 495ms
-                        {
-                                counter_ms = 0;
-                                counter_time++;
-                                arch_printf("Menu: %i, Time %i\r\n", current_menu, realUnix);
-                        }
-                        memset(LED_Buffer,0x00,sizeof(LED_Buffer));
-                        refreshMenu();
-
-                }
-                for(int i =0;i<7;i++)
-                {
-                        if((LED_Buffer[current_line] >> i) & 1)
-                               GPIO_SetActive( theLedGpiosLow[i].port, theLedGpiosLow[i].pin );
-                        else
-                               GPIO_SetInactive( theLedGpiosLow[i].port, theLedGpiosLow[i].pin );
-                }
-                GPIO_SetInactive( theLedGpiosHigh[current_line].port, theLedGpiosHigh[current_line].pin );
-        }
-}
-
-void start_refresh_timer(void)
-{
-        static tim0_2_clk_div_config_t clk_div_config =
-        {
-            .clk_div  = TIM0_2_CLK_DIV_8
-        };
-        timer0_2_clk_enable();
-        timer0_2_clk_div_set(&clk_div_config);
-        timer0_set_pwm_high_counter(0);
-        timer0_set_pwm_low_counter(0);
-        // Set timer with 2MHz source clock divided by 10 so Fclk = 2MHz/10 = 200kHz
-        timer0_init(TIM0_CLK_FAST, PWM_MODE_ONE, TIM0_CLK_DIV_BY_10);
-        // reload value for 100ms (T = 1/200kHz * RELOAD_100MS = 0,000005 * 20000 = 100ms)
-        timer0_set_pwm_on_counter(300);
-        timer0_register_callback(timer_cb);
-}
-
-static void app_wakeup_cb(void)
-{
-    // If state is not idle, ignore the message
-    if (ke_state_get(TASK_APP) == APP_CONNECTABLE)
-    {
-        default_advertise_operation();
-    }
-}
-
-static void app_resume_system_from_sleep(void)
-{
-    if (GetBits16(SYS_STAT_REG, PER_IS_DOWN))
-    {
-        periph_init();
-    }
-
-    if (arch_ble_ext_wakeup_get())
-    {
-        arch_set_sleep_mode(app_default_sleep_mode);
-        arch_ble_force_wakeup();
-        arch_ble_ext_wakeup_off();
-        app_easy_wakeup();
-    }
-}
-
-
 /* ---- Phase 0a: I2C bus scout (disposable diagnostic; spec 2026-07-16) ---- */
 #define SCOUT_TIMER_DELAY   300  /* app_easy_timer 10 ms units -> 3 s after boot */
 #define SCOUT_ADDR_FIRST    0x08
@@ -366,6 +213,177 @@ static void scout_scan_cb(void)
         scout_done = 1;
 }
 /* ---- end Phase 0a scout ---- */
+
+void refreshMenu()
+{
+        calcTime();
+
+        // Switch-Case für verschiedene Menüs
+        switch(current_menu)
+        {
+            case 0: // Menü 1: Systemzeit (Original)
+                LED_Buff_setInt(lld_evt_time_get()/100, LED_Buffer, 5);
+                break;
+
+            case 1: // Menü 2: Eigener counter_time
+                LED_Buff_setInt(counter_time, LED_Buffer, 5);
+                break;
+                //LED_Buff_setInt(realUnix, LED_Buffer, 5);
+
+            case 2:// __ATC
+                    // A:0x01, F:0x02, B:0x04, G:0x08, E:0x10, C:0x20, D:0x40
+                    static const uint8_t anim8[] = {
+                        0x01, // Segment A
+                        0x04, // Segment B
+                        0x08, // Segment G
+                        0x10, // Segment E
+                        0x40, // Segment D
+                        0x20, // Segment C
+                        0x08, // Segment G
+                        0x02  // Segment F
+                    };
+                    uint8_t anim_index = counter_time % 8;
+
+                    LED_Buffer[0] = anim8[anim_index];
+                    LED_Buffer[1] = 0x00;
+                    LED_Buffer[2] = 0x3F;
+                    LED_Buffer[3] = 0x5A;
+                    LED_Buffer[4] = 0x58;
+                break;
+            case 99:// __OTA
+                    LED_Buffer[0] = 0x00;
+                    LED_Buffer[1] = 0x00;
+                    LED_Buffer[2] = 0x77;
+                    LED_Buffer[3] = 0x5A;
+                    LED_Buffer[4] = 0x3F;
+                break;
+            case 100:// _DONE
+                    LED_Buffer[0] = 0x00;
+                    LED_Buffer[1] = 0x7C;
+                    LED_Buffer[2] = 0x78;
+                    LED_Buffer[3] = 0x38;
+                    LED_Buffer[4] = 0x5B;
+                break;
+            case 101:// BLE 0
+                    LED_Buffer[0] = 0x7A;
+                    LED_Buffer[1] = 0x52;
+                    LED_Buffer[2] = 0x5B;
+                    LED_Buffer[3] = 0x00;
+                    LED_Buffer[4] = 0x77;
+                break;
+            case 102:// BLE 1
+                    LED_Buffer[0] = 0x7A;
+                    LED_Buffer[1] = 0x52;
+                    LED_Buffer[2] = 0x5B;
+                    LED_Buffer[3] = 0x00;
+                    LED_Buffer[4] = 0x24;
+                break;
+
+            default:
+                current_menu = 0;
+                break;
+        }
+        if(current_menu < 99)
+        {
+                /* I2C scout results (Phase 0a). Dashes until the scan runs,
+                   then ~2 s pages: [count | P3_0], then one page per address. */
+                memset(LED_Buffer,0x00,sizeof(LED_Buffer));
+                if(!scout_done)
+                {
+                        for(int i = 0; i < 5; i++)
+                                LED_Buffer[i] = 0x08; /* dash */
+                }
+                else
+                {
+                        uint8_t page = (counter_time / 4) % (scout_found_count + 1);
+                        if(page == 0)
+                        {
+                                LED_Buffer[0] = numbers[scout_found_count];
+                                LED_Buffer[4] = numbers[scout_p30_level];
+                        }
+                        else
+                        {
+                                uint8_t a = scout_found[page - 1];
+                                LED_Buffer[0] = numbers[page];
+                                LED_Buffer[2] = numbers[(a >> 4) & 0xF];
+                                LED_Buffer[3] = numbers[a & 0xF];
+                        }
+                }
+        }
+}
+
+static void timer_cb(void)
+{
+        if(LED_Display_state){
+                GPIO_SetActive( theLedGpiosHigh[current_line].port, theLedGpiosHigh[current_line].pin );
+                current_line++;
+                current_line%=6;
+                if(current_line == 0)
+                {
+                        counter_ms++;
+                        if(counter_ms >=55)// every 495ms
+                        {
+                                counter_ms = 0;
+                                counter_time++;
+                                arch_printf("Menu: %i, Time %i\r\n", current_menu, realUnix);
+                        }
+                        memset(LED_Buffer,0x00,sizeof(LED_Buffer));
+                        refreshMenu();
+
+                }
+                for(int i =0;i<7;i++)
+                {
+                        if((LED_Buffer[current_line] >> i) & 1)
+                               GPIO_SetActive( theLedGpiosLow[i].port, theLedGpiosLow[i].pin );
+                        else
+                               GPIO_SetInactive( theLedGpiosLow[i].port, theLedGpiosLow[i].pin );
+                }
+                GPIO_SetInactive( theLedGpiosHigh[current_line].port, theLedGpiosHigh[current_line].pin );
+        }
+}
+
+void start_refresh_timer(void)
+{
+        static tim0_2_clk_div_config_t clk_div_config =
+        {
+            .clk_div  = TIM0_2_CLK_DIV_8
+        };
+        timer0_2_clk_enable();
+        timer0_2_clk_div_set(&clk_div_config);
+        timer0_set_pwm_high_counter(0);
+        timer0_set_pwm_low_counter(0);
+        // Set timer with 2MHz source clock divided by 10 so Fclk = 2MHz/10 = 200kHz
+        timer0_init(TIM0_CLK_FAST, PWM_MODE_ONE, TIM0_CLK_DIV_BY_10);
+        // reload value for 100ms (T = 1/200kHz * RELOAD_100MS = 0,000005 * 20000 = 100ms)
+        timer0_set_pwm_on_counter(300);
+        timer0_register_callback(timer_cb);
+}
+
+static void app_wakeup_cb(void)
+{
+    // If state is not idle, ignore the message
+    if (ke_state_get(TASK_APP) == APP_CONNECTABLE)
+    {
+        default_advertise_operation();
+    }
+}
+
+static void app_resume_system_from_sleep(void)
+{
+    if (GetBits16(SYS_STAT_REG, PER_IS_DOWN))
+    {
+        periph_init();
+    }
+
+    if (arch_ble_ext_wakeup_get())
+    {
+        arch_set_sleep_mode(app_default_sleep_mode);
+        arch_ble_force_wakeup();
+        arch_ble_ext_wakeup_off();
+        app_easy_wakeup();
+    }
+}
+
 
 void user_app_on_init(void)
 {
