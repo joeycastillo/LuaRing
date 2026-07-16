@@ -1,0 +1,3 @@
+# boot: TIME page, default clock 2026-01-01 00:00 -> "00 00" (spec §7.3)
+assert_display 7777007777
+assert_power on
