@@ -177,7 +177,7 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
         }
 
     } else if (strcmp(verb, "text") == 0) {
-        const char *arg = line + 4;             // past "text"
+        const char *arg = line + strlen(verb);  // past the verb token
         while (*arg == ' ' || *arg == '\t') arg++;
         if (*arg == '\0') {
             snprintf(reply, cap, "ERR text needs <string>");

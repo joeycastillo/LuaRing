@@ -141,13 +141,15 @@ void sapi_forward_gesture(sr08_gesture_t g)
 {
     // D17 filter point: pass-through in 3a. The abort-hold reservation
     // (parent Q3) lands HERE at Phase 3b — nowhere else.
+    // A dropped gesture must not raise the event flag: waking the guest
+    // with no data would matter once 3b polls faster than guests drain.
     script_gesture_t sg = (g == SR08_GESTURE_LONG_TAP) ? SCRIPT_GESTURE_LONG_TAP
                                                        : SCRIPT_GESTURE_TAP;
     if (sa.gq_len < GQ_CAP) {
         sa.gq[(sa.gq_head + sa.gq_len) % GQ_CAP] = sg;
         sa.gq_len++;
+        sa.event = true;
     }
-    sa.event = true;
 }
 
 bool sapi_push_text(const char *s)
