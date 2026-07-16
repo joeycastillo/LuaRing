@@ -1,0 +1,6 @@
+# repeated reads change nothing (spec §4.3, §9 item 7)
+display
+display
+assert_display 0000000077
+display
+assert_display 0000000077

@@ -6,6 +6,7 @@
 #include "hal/sr08_hal.h"
 #include "supervisor/app_counter.h"
 #include "supervisor/font.h"
+#include "supervisor/gesture.h"
 
 static uint32_t count;
 static bool     held_shown;
@@ -35,7 +36,19 @@ void app_counter_init(void)
 
 void app_counter_step(void)
 {
-    // Gesture handling arrives in Task 5.
+    sr08_gesture_t ge;
+    while (gesture_poll(&ge)) {
+        if (ge == SR08_GESTURE_TAP) count = (count + 1u) % 100000u;
+        else                        count = 0;          // long-tap resets
+        dirty = true;
+    }
+
+    bool held = gesture_held();
+    if (held != held_shown) {
+        held_shown = held;   // the heart mirrors contact
+        dirty = true;
+    }
+
     if (dirty) {
         redraw();
         dirty = false;

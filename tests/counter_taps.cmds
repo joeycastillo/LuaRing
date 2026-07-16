@@ -1,0 +1,7 @@
+# taps count; 599 is still a tap (boundary, spec §6.1)
+touch
+assert_display 0000000024
+touch
+assert_display 000000005D
+touch 599
+assert_display 000000006D
