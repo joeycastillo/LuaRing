@@ -1,0 +1,13 @@
+[project]
+name = "sr08-suota"
+version = "0.1.0"
+description = "SR08 ring SUOTA CLI: scan, GATT enumeration, OTA push with diagnostics"
+requires-python = ">=3.11"
+dependencies = ["bleak>=0.22,<2"]
+
+[project.scripts]
+sr08 = "sr08_suota.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
