@@ -1,0 +1,708 @@
+// vm_test.c — direct C harness for the VM: hand-built blobs, exact asserts.
+// Grows with the VM through Group B; exits nonzero on any failure.
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "vm/vm.h"
+#include "vm/rbc.h"
+#include "api/sr08_script_api.h"   // GUEST_WAKE_ON_EVENT, gesture values
+#include "supervisor/loader.h"
+#include "supervisor/vm_guest.h"
+
+// ---------------------------------------------------------------- helpers
+
+static void put16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+static void put32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+
+// Hand-assemble a blob: header + const pool + code, CRC filled in.
+// pool is the already-serialized constant pool (NULL/0 for none).
+static size_t build(uint8_t *out, const uint8_t *code, uint16_t code_len,
+                    uint16_t globals, uint16_t maxstack,
+                    const uint8_t *pool, size_t pool_len, uint16_t const_count)
+{
+    memcpy(out, RBC_MAGIC, 4);
+    out[4] = RBC_VERSION;
+    out[5] = 0;
+    put16(out + 6, globals);
+    put16(out + 8, maxstack);
+    put16(out + 10, code_len);
+    put16(out + 12, const_count);
+    if (pool_len) memcpy(out + RBC_HEADER_SIZE, pool, pool_len);
+    memcpy(out + RBC_HEADER_SIZE + pool_len, code, code_len);
+    size_t total = RBC_HEADER_SIZE + pool_len + code_len;
+    put32(out + 14, rbc_crc32(out + RBC_HEADER_SIZE, total - RBC_HEADER_SIZE));
+    return total;
+}
+
+// ---------------------------------------------------------------- loader
+
+static void test_loader(void)
+{
+    vm_t vm;
+    const char *err;
+
+    // Bad magic -> rejected.
+    uint8_t junk[32] = {0};
+    err = NULL;
+    assert(!vm_load(&vm, junk, sizeof junk, &err) && err);
+
+    // Too short for a header -> rejected.
+    err = NULL;
+    assert(!vm_load(&vm, junk, 8, &err) && err);
+
+    // A minimal valid blob (HALT, no consts) -> loads clean.
+    uint8_t blob[64];
+    uint8_t halt[] = { OP_HALT };
+    size_t n = build(blob, halt, sizeof halt, 0, 4, NULL, 0, 0);
+    err = NULL;
+    assert(vm_load(&vm, blob, n, &err) && !err);
+
+    // Same blob, one code byte corrupted -> CRC rejects it.
+    blob[n - 1] ^= 0xFF;
+    err = NULL;
+    assert(!vm_load(&vm, blob, n, &err) && err);
+    blob[n - 1] ^= 0xFF;
+
+    // Wrong version -> rejected (CRC is fine: version sits outside it,
+    // so this exercises the version check, not the CRC).
+    blob[4] = RBC_VERSION + 1;
+    err = NULL;
+    assert(!vm_load(&vm, blob, n, &err) && err);
+    blob[4] = RBC_VERSION;
+
+    // globals_count over the arena cap -> rejected.
+    n = build(blob, halt, sizeof halt, VM_GLOBALS_MAX + 1, 4, NULL, 0, 0);
+    err = NULL;
+    assert(!vm_load(&vm, blob, n, &err) && err);
+
+    // max_stack_depth over the arena cap -> rejected.
+    n = build(blob, halt, sizeof halt, 0, VM_STACK_MAX + 1, NULL, 0, 0);
+    err = NULL;
+    assert(!vm_load(&vm, blob, n, &err) && err);
+
+    // A const pool that overruns its region -> rejected.
+    uint8_t badpool[] = { RBC_CONST_STR, 0xFF, 0xFF };  // claims 65535 bytes
+    n = build(blob, halt, sizeof halt, 0, 4, badpool, sizeof badpool, 1);
+    err = NULL;
+    assert(!vm_load(&vm, blob, n, &err) && err);
+
+    printf("vm_test: loader accepts good blobs, rejects magic/CRC/version/caps/pool\n");
+}
+
+// ---------------------------------------------------------------- dispatch
+
+static int32_t g0_int(const vm_t *vm)
+{
+    assert(vm->globals[0].tag == VM_VAL_INT);
+    return (int32_t)vm->globals[0].u;
+}
+
+static void test_dispatch(void)
+{
+    vm_t vm;
+    const char *err;
+    uint8_t blob[256];
+    uint32_t wake;
+
+    // 2 + 3 -> globals[0]; clean exit.
+    {
+        uint8_t code[] = { OP_PUSH_I8, 2, OP_PUSH_I8, 3, OP_ADD,
+                           OP_STORE_GLOBAL, 0, 0, OP_HALT };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 5);
+    }
+
+    // Division by zero traps, at the DIV's pc.
+    {
+        uint8_t code[] = { OP_PUSH_I8, 1, OP_PUSH_I8, 0, OP_DIV, OP_HALT };
+        size_t n = build(blob, code, sizeof code, 0, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_FAULT);
+        assert(vm_fault_kind(&vm) == VM_TRAP_DIV0 && vm_fault_pc(&vm) == 4);
+        // A faulted machine stays faulted.
+        assert(vm_run(&vm, 100, 0, &wake) == VM_FAULT);
+    }
+
+    // DIV is floor division: -7 // 2 == -4.
+    {
+        uint8_t code[] = { OP_PUSH_I8, (uint8_t)-7, OP_PUSH_I8, 2, OP_DIV,
+                           OP_STORE_GLOBAL, 0, 0, OP_HALT };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == -4);
+    }
+
+    // MOD takes the divisor's sign (Lua): -7 % 3 == 2.
+    {
+        uint8_t code[] = { OP_PUSH_I8, (uint8_t)-7, OP_PUSH_I8, 3, OP_MOD,
+                           OP_STORE_GLOBAL, 0, 0, OP_HALT };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 2);
+    }
+
+    // Pushing past the header's max_stack_depth traps.
+    {
+        uint8_t code[] = { OP_PUSH_I8, 1, OP_PUSH_I8, 1, OP_PUSH_I8, 1,
+                           OP_PUSH_I8, 1, OP_PUSH_I8, 1, OP_HALT };
+        size_t n = build(blob, code, sizeof code, 0, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_FAULT);
+        assert(vm_fault_kind(&vm) == VM_TRAP_STACK);
+    }
+
+    // A busy loop never escapes the budget: SLICE, and SLICE again on resume.
+    {
+        uint8_t code[] = { OP_JMP, 0, 0 };
+        size_t n = build(blob, code, sizeof code, 0, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_SLICE);
+        assert(vm_run(&vm, 100, 0, &wake) == VM_SLICE);
+    }
+
+    // if 2 < 3 then g0 = 1 else g0 = 0 end -> 1.
+    {
+        uint8_t code[] = {
+            OP_PUSH_I8, 2,            //  0
+            OP_PUSH_I8, 3,            //  2
+            OP_LT,                    //  4
+            OP_JMP_IF_FALSE, 16, 0,   //  5
+            OP_PUSH_I8, 1,            //  8
+            OP_STORE_GLOBAL, 0, 0,    // 10
+            OP_JMP, 21, 0,            // 13
+            OP_PUSH_I8, 0,            // 16
+            OP_STORE_GLOBAL, 0, 0,    // 18
+            OP_HALT,                  // 21
+        };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 1);
+    }
+
+    // Lua truthiness: 0 is truthy, so the branch is NOT taken.
+    {
+        uint8_t code[] = {
+            OP_PUSH_I8, 0,            //  0
+            OP_JMP_IF_FALSE, 10, 0,   //  2
+            OP_PUSH_I8, 1,            //  5
+            OP_STORE_GLOBAL, 0, 0,    //  7
+            OP_HALT,                  // 10
+        };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 1);
+    }
+
+    // NOT nil -> true; EQ of two same-content string consts -> true (content,
+    // not identity). Pool: INT -1000, STR "AB", STR "AB".
+    {
+        uint8_t pool[] = {
+            RBC_CONST_INT, 0x18, 0xFC, 0xFF, 0xFF,      // -1000
+            RBC_CONST_STR, 2, 0, 'A', 'B',
+            RBC_CONST_STR, 2, 0, 'A', 'B',
+        };
+        uint8_t code[] = {
+            OP_PUSH_CONST, 0, 0, OP_STORE_GLOBAL, 0, 0, // g0 = -1000
+            OP_PUSH_CONST, 1, 0,
+            OP_PUSH_CONST, 2, 0,
+            OP_EQ,                                      // "AB" == "AB"
+            OP_JMP_IF_FALSE, 22, 0,
+            OP_PUSH_I8, 1, OP_STORE_GLOBAL, 1, 0,       // g1 = 1
+            OP_HALT,                                    // 22
+        };
+        size_t n = build(blob, code, sizeof code, 2, 4, pool, sizeof pool, 3);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == -1000);
+        assert(vm.globals[1].tag == VM_VAL_INT && vm.globals[1].u == 1);
+    }
+
+    printf("vm_test: dispatch - arith, compares, globals, jumps, truthiness, budget\n");
+}
+
+// ---------------------------------------------------------------- frames
+
+static void test_frames(void)
+{
+    vm_t vm;
+    const char *err;
+    uint8_t blob[256];
+    uint32_t wake;
+
+    // g0 = add(2, 3): args become locals 0/1, RET carries the result back.
+    {
+        uint8_t code[] = {
+            OP_PUSH_I8, 2,            //  0
+            OP_PUSH_I8, 3,            //  2
+            OP_CALL_FN, 12, 0, 2,     //  4  call add at 12, argc 2
+            OP_STORE_GLOBAL, 0, 0,    //  8
+            OP_HALT,                  // 11
+            OP_LOAD_LOCAL, 0,         // 12  add:
+            OP_LOAD_LOCAL, 1,         // 14
+            OP_ADD,                   // 16
+            OP_RET,                   // 17
+        };
+        size_t n = build(blob, code, sizeof code, 1, 8, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 5);
+    }
+
+    // Unbounded recursion hits VM_FRAMES_MAX and traps, at the CALL's pc.
+    {
+        uint8_t code[] = {
+            OP_CALL_FN, 4, 0, 0,      //  0
+            OP_CALL_FN, 4, 0, 0,      //  4  f: f()
+            OP_RET,                   //  8
+        };
+        size_t n = build(blob, code, sizeof code, 0, 8, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 1000, 0, &wake) == VM_FAULT);
+        assert(vm_fault_kind(&vm) == VM_TRAP_CALLDEPTH && vm_fault_pc(&vm) == 4);
+    }
+
+    // A top-level RET is a clean exit, value or no value.
+    {
+        uint8_t code[] = { OP_PUSH_NIL, OP_RET };
+        size_t n = build(blob, code, sizeof code, 0, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+    }
+    {
+        uint8_t code[] = { OP_RET };
+        size_t n = build(blob, code, sizeof code, 0, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+    }
+
+    // An uninitialized local reads as nil (function stores it to a global;
+    // caller checks the tag).
+    {
+        uint8_t code[] = {
+            OP_CALL_FN, 8, 0, 0,      //  0
+            OP_STORE_GLOBAL, 0, 0,    //  4
+            OP_HALT,                  //  7
+            OP_LOAD_LOCAL, 5,         //  8  f: return (unset) local 5
+            OP_RET,                   // 10
+        };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(vm.globals[0].tag == VM_VAL_NIL);
+    }
+
+    printf("vm_test: frames - CALL_FN/RET, locals, recursion depth, clean EXITED\n");
+}
+
+// ---------------------------------------------------------------- syscalls
+
+// The canned backend (tests/vm_stub_api.c).
+extern char     stub_shown[32];
+extern int      stub_show_count;
+extern int      stub_gesture;
+extern bool     stub_text_ready;
+extern char     stub_text[32];
+
+static void test_syscalls(void)
+{
+    vm_t vm;
+    const char *err;
+    uint8_t blob[600];
+    uint32_t wake;
+
+    // sleep(100) suspends with the wake out-param; resume continues after it.
+    {
+        uint8_t code[] = {
+            OP_PUSH_I8, 100,
+            OP_SYSCALL, RBC_SYS_SLEEP, 1,
+            OP_PUSH_I8, 9,
+            OP_STORE_GLOBAL, 0, 0,
+            OP_HALT,
+        };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        wake = 0;
+        assert(vm_run(&vm, 100, 0, &wake) == VM_SLEEP && wake == 100);
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 9);
+    }
+
+    // sleep(FOREVER): FOREVER is the int constant 0xFFFFFFFF == GUEST_WAKE_ON_EVENT.
+    {
+        uint8_t pool[] = { RBC_CONST_INT, 0xFF, 0xFF, 0xFF, 0xFF };
+        uint8_t code[] = {
+            OP_PUSH_CONST, 0, 0,
+            OP_SYSCALL, RBC_SYS_SLEEP, 1,
+            OP_HALT,
+        };
+        size_t n = build(blob, code, sizeof code, 0, 4, pool, sizeof pool, 1);
+        assert(vm_load(&vm, blob, n, &err));
+        wake = 0;
+        assert(vm_run(&vm, 100, 0, &wake) == VM_SLEEP);
+        assert(wake == GUEST_WAKE_ON_EVENT);
+    }
+
+    // "0" .. 7 -> "07": CONCAT coerces int to decimal; show() captures it.
+    {
+        uint8_t pool[] = { RBC_CONST_STR, 1, 0, '0' };
+        uint8_t code[] = {
+            OP_PUSH_CONST, 0, 0,
+            OP_PUSH_I8, 7,
+            OP_CONCAT,
+            OP_SYSCALL, RBC_SYS_SHOW, 1,
+            OP_HALT,
+        };
+        size_t n = build(blob, code, sizeof code, 0, 4, pool, sizeof pool, 1);
+        assert(vm_load(&vm, blob, n, &err));
+        stub_show_count = 0;
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(stub_show_count == 1 && strcmp(stub_shown, "07") == 0);
+    }
+
+    // Negative ints coerce with their sign: 0 - 45 .. "" -> "-45".
+    {
+        uint8_t pool[] = { RBC_CONST_STR, 0, 0 };
+        uint8_t code[] = {
+            OP_PUSH_I8, (uint8_t)-45,
+            OP_PUSH_CONST, 0, 0,
+            OP_CONCAT,
+            OP_SYSCALL, RBC_SYS_SHOW, 1,
+            OP_HALT,
+        };
+        size_t n = build(blob, code, sizeof code, 0, 4, pool, sizeof pool, 1);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(strcmp(stub_shown, "-45") == 0);
+    }
+
+    // battery() -> the stub's canned 4012.
+    {
+        uint8_t code[] = {
+            OP_SYSCALL, RBC_SYS_BATTERY, 0,
+            OP_STORE_GLOBAL, 0, 0,
+            OP_HALT,
+        };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 4012);
+    }
+
+    // hour()/minute() from the canned clock.
+    {
+        uint8_t code[] = {
+            OP_SYSCALL, RBC_SYS_HOUR, 0,
+            OP_STORE_GLOBAL, 0, 0,
+            OP_SYSCALL, RBC_SYS_MINUTE, 0,
+            OP_STORE_GLOBAL, 1, 0,
+            OP_HALT,
+        };
+        size_t n = build(blob, code, sizeof code, 2, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 12);
+        assert(vm.globals[1].tag == VM_VAL_INT && vm.globals[1].u == 34);
+    }
+
+    // poll_gesture(): stub queues LONG_TAP -> 2, then empty -> 0.
+    {
+        uint8_t code[] = {
+            OP_SYSCALL, RBC_SYS_POLL_GESTURE, 0,
+            OP_STORE_GLOBAL, 0, 0,
+            OP_SYSCALL, RBC_SYS_POLL_GESTURE, 0,
+            OP_STORE_GLOBAL, 1, 0,
+            OP_HALT,
+        };
+        size_t n = build(blob, code, sizeof code, 2, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        stub_gesture = SCRIPT_GESTURE_LONG_TAP;
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 2);
+        assert(vm.globals[1].u == 0);
+    }
+
+    // text_ready()/get_text(): pushed text reaches the guest as a str.
+    {
+        uint8_t code[] = {
+            OP_SYSCALL, RBC_SYS_TEXT_READY, 0,
+            OP_STORE_GLOBAL, 0, 0,
+            OP_SYSCALL, RBC_SYS_GET_TEXT, 0,
+            OP_SYSCALL, RBC_SYS_SHOW, 1,
+            OP_HALT,
+        };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        stub_text_ready = true;
+        strcpy(stub_text, "JOEY");
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(vm.globals[0].tag == VM_VAL_BOOL && vm.globals[0].u == 1);
+        assert(strcmp(stub_shown, "JOEY") == 0);
+    }
+
+    // len(sub("HELLO", 1, 3)) == 3, and the window is "ELL".
+    {
+        uint8_t pool[] = { RBC_CONST_STR, 5, 0, 'H', 'E', 'L', 'L', 'O' };
+        uint8_t code[] = {
+            OP_PUSH_CONST, 0, 0,
+            OP_PUSH_I8, 1,
+            OP_PUSH_I8, 3,
+            OP_SYSCALL, RBC_SYS_SUB, 3,
+            OP_DUP,
+            OP_SYSCALL, RBC_SYS_SHOW, 1,
+            OP_SYSCALL, RBC_SYS_LEN, 1,
+            OP_STORE_GLOBAL, 0, 0,
+            OP_HALT,
+        };
+        size_t n = build(blob, code, sizeof code, 1, 8, pool, sizeof pool, 1);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(strcmp(stub_shown, "ELL") == 0);
+        assert(g0_int(&vm) == 3);
+    }
+
+    // sub windows cyclically: sub("ABC", 2, 4) == "CABC" (the marquee wrap).
+    {
+        uint8_t pool[] = { RBC_CONST_STR, 3, 0, 'A', 'B', 'C' };
+        uint8_t code[] = {
+            OP_PUSH_CONST, 0, 0,
+            OP_PUSH_I8, 2,
+            OP_PUSH_I8, 4,
+            OP_SYSCALL, RBC_SYS_SUB, 3,
+            OP_SYSCALL, RBC_SYS_SHOW, 1,
+            OP_HALT,
+        };
+        size_t n = build(blob, code, sizeof code, 0, 8, pool, sizeof pool, 1);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(strcmp(stub_shown, "CABC") == 0);
+    }
+
+    // A concat past VM_SCRATCH faults, and never escapes.
+    {
+        uint8_t pool[5 + 100];
+        pool[0] = RBC_CONST_STR; pool[1] = 100; pool[2] = 0;
+        memset(pool + 3, 'A', 100);
+        uint8_t code[] = {
+            OP_PUSH_CONST, 0, 0,
+            OP_PUSH_CONST, 0, 0,
+            OP_CONCAT,                 // 100 + 100 > VM_SCRATCH(128)
+            OP_HALT,
+        };
+        size_t n = build(blob, code, sizeof code, 0, 4, pool, 103, 1);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_FAULT);
+        assert(vm_fault_kind(&vm) == VM_TRAP_SCRATCH);
+    }
+
+    // show(5) is a type error, cleanly trapped.
+    {
+        uint8_t code[] = { OP_PUSH_I8, 5, OP_SYSCALL, RBC_SYS_SHOW, 1, OP_HALT };
+        size_t n = build(blob, code, sizeof code, 0, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_FAULT);
+        assert(vm_fault_kind(&vm) == VM_TRAP_TYPE);
+    }
+
+    printf("vm_test: syscalls - sleep suspend/resume, show, time, gesture, text, len/sub, scratch\n");
+}
+
+// ---------------------------------------------------------------- adversarial
+
+// Every malformed blob must FAULT with the expected kind — never escape.
+// (An actual escape would also trip ASan/UBSan, which are on in this build.)
+static void expect_fault(const uint8_t *code, size_t code_len,
+                         const uint8_t *pool, size_t pool_len, uint16_t nconst,
+                         int kind, const char *what)
+{
+    vm_t vm;
+    const char *err;
+    uint8_t blob[256];
+    uint32_t wake;
+    size_t n = build(blob, code, (uint16_t)code_len, 2, 8, pool, pool_len, nconst);
+    assert(vm_load(&vm, blob, n, &err));
+    vm_result_t r = vm_run(&vm, 1000, 0, &wake);
+    if (r != VM_FAULT || vm_fault_kind(&vm) != kind) {
+        fprintf(stderr, "adversarial '%s': result %d kind %d (wanted FAULT kind %d)\n",
+                what, (int)r, vm_fault_kind(&vm), kind);
+        assert(0);
+    }
+}
+
+static void test_adversarial(void)
+{
+    {   // PUSH_CONST index past the pool
+        uint8_t pool[] = { RBC_CONST_INT, 1, 0, 0, 0 };
+        uint8_t code[] = { OP_PUSH_CONST, 9, 0, OP_HALT };
+        expect_fault(code, sizeof code, pool, sizeof pool, 1, VM_TRAP_CONST, "const index");
+    }
+    {   // LOAD_GLOBAL past globals_count (2)
+        uint8_t code[] = { OP_LOAD_GLOBAL, 5, 0, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_GLOBAL, "global slot");
+    }
+    {   // JMP past code_len
+        uint8_t code[] = { OP_JMP, 0xFF, 0x7F, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_PC, "jump target");
+    }
+    {   // STORE_LOCAL with no frame at all
+        uint8_t code[] = { OP_PUSH_I8, 1, OP_STORE_LOCAL, 0, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_LOCAL, "local, no frame");
+    }
+    {   // LOAD_LOCAL slot past VM_LOCALS_MAX inside a real frame
+        uint8_t code[] = { OP_CALL_FN, 4, 0, 0,
+                           OP_LOAD_LOCAL, VM_LOCALS_MAX, OP_RET };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_LOCAL, "local slot cap");
+    }
+    {   // ADD on a string
+        uint8_t pool[] = { RBC_CONST_STR, 1, 0, 'X' };
+        uint8_t code[] = { OP_PUSH_I8, 1, OP_PUSH_CONST, 0, 0, OP_ADD, OP_HALT };
+        expect_fault(code, sizeof code, pool, sizeof pool, 1, VM_TRAP_TYPE, "add str");
+    }
+    {   // operand truncated at end of code
+        uint8_t code[] = { OP_PUSH_I8, 1, OP_STORE_GLOBAL, 0 };  // u16 cut short
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_OPERAND, "truncated operand");
+    }
+    {   // CALL_FN to an out-of-range offset
+        uint8_t code[] = { OP_CALL_FN, 0xFF, 0x7F, 0, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_PC, "call target");
+    }
+    {   // CALL_FN asking for more args than a frame can hold
+        uint8_t code[] = { OP_CALL_FN, 0, 0, VM_LOCALS_MAX + 1, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_CALLDEPTH, "argc cap");
+    }
+    {   // POP on an empty stack
+        uint8_t code[] = { OP_POP, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_STACK, "pop empty");
+    }
+    {   // a callee popping through its frame floor into the caller's stack
+        uint8_t code[] = { OP_PUSH_I8, 7,          // caller's value
+                           OP_CALL_FN, 6, 0, 0,    // argc 0: floor above the 7
+                           OP_POP, OP_RET };       // callee pops the caller's 7
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_STACK, "frame floor");
+    }
+    {   // unknown opcode
+        uint8_t code[] = { 0xEE, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_BADOP, "bad opcode");
+    }
+    {   // syscall index past the table
+        uint8_t code[] = { OP_SYSCALL, RBC_SYS_COUNT, 0, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_SYSCALL, "syscall index");
+    }
+    {   // syscall with the wrong argc
+        uint8_t code[] = { OP_SYSCALL, RBC_SYS_MILLIS, 2, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_SYSCALL, "syscall argc");
+    }
+    {   // sub with a negative count
+        uint8_t pool[] = { RBC_CONST_STR, 2, 0, 'A', 'B' };
+        uint8_t code[] = { OP_PUSH_CONST, 0, 0, OP_PUSH_I8, 0, OP_PUSH_I8, (uint8_t)-1,
+                           OP_SYSCALL, RBC_SYS_SUB, 3, OP_HALT };
+        expect_fault(code, sizeof code, pool, sizeof pool, 1, VM_TRAP_TYPE, "sub negative");
+    }
+    {   // running off the end of code (no HALT)
+        uint8_t code[] = { OP_PUSH_I8, 1, OP_POP };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_PC, "pc off the end");
+    }
+
+    printf("vm_test: adversarial - every malformed blob faults, none escapes\n");
+}
+
+// ---------------------------------------------------------------- guest
+
+static void test_guest(void)
+{
+    // A blob that shows "HI" then sleep(FOREVER), staged through the
+    // loader in two chunks, mounted as the VM guest, driven by step().
+    uint8_t pool[] = { RBC_CONST_STR, 2, 0, 'H', 'I' };
+    uint8_t code[] = {
+        OP_PUSH_CONST, 0, 0,
+        OP_SYSCALL, RBC_SYS_SHOW, 1,
+        OP_PUSH_CONST, 1, 0,
+        OP_SYSCALL, RBC_SYS_SLEEP, 1,
+        OP_HALT,
+    };
+    uint8_t forever[] = { RBC_CONST_INT, 0xFF, 0xFF, 0xFF, 0xFF };
+    uint8_t both[sizeof pool + sizeof forever];
+    memcpy(both, pool, sizeof pool);
+    memcpy(both + sizeof pool, forever, sizeof forever);
+    uint8_t blob[128];
+    size_t n = build(blob, code, sizeof code, 0, 4, both, sizeof both, 2);
+
+    // A wrong CRC refuses AND discards the stage (a failed transfer
+    // means re-push from begin, not retry the CRC).
+    const uint8_t *staged;
+    size_t staged_len;
+    assert(loader_begin((uint32_t)n));
+    assert(loader_chunk(blob, n));
+    assert(!loader_end(rbc_crc32(blob, n) ^ 1, &staged, &staged_len));
+    assert(!loader_end(rbc_crc32(blob, n), &staged, &staged_len));
+
+    // Staged in two chunks, ended with the right CRC -> the bytes.
+    assert(loader_begin((uint32_t)n));
+    assert(loader_chunk(blob, 5));
+    assert(loader_chunk(blob + 5, n - 5));
+    assert(loader_end(rbc_crc32(blob, n), &staged, &staged_len));
+    assert(staged_len == n && memcmp(staged, blob, n) == 0);
+
+    // Overflow of the declared total is refused at the chunk.
+    assert(loader_begin(4));
+    assert(!loader_chunk(blob, 5));
+
+    // Mount + drive.
+    const char *err = NULL;
+    assert(loader_begin((uint32_t)n) && loader_chunk(blob, n));
+    assert(loader_end(rbc_crc32(blob, n), &staged, &staged_len));
+    assert(vm_guest_load(staged, staged_len, &err) && !err);
+    stub_show_count = 0;
+    VM_GUEST.init();
+    uint32_t r = VM_GUEST.step();
+    assert(r == GUEST_WAKE_ON_EVENT);            // sleep(FOREVER)
+    assert(stub_show_count == 1 && strcmp(stub_shown, "HI") == 0);
+    assert(vm_guest_last_result() == VM_SLEEP);
+
+    // init() again = clean slate: it shows again.
+    VM_GUEST.init();
+    VM_GUEST.step();
+    assert(stub_show_count == 2);
+
+    printf("vm_test: guest - loader staging/CRC, VM_GUEST init/step mapping\n");
+}
+
+// --load-check: vm_load a blob from stdin, report OK/err. The compiler's
+// round-trip test pipes its output through this — the one place the
+// Python emitter and the C loader meet before the ring does.
+static int load_check(void)
+{
+    static uint8_t blob[4096];
+    size_t n = fread(blob, 1, sizeof blob, stdin);
+    vm_t vm;
+    const char *err = "blob too large";
+    if (n < sizeof blob && vm_load(&vm, blob, n, &err)) {
+        printf("OK\n");
+        return 0;
+    }
+    printf("err: %s\n", err);
+    return 1;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1 && strcmp(argv[1], "--load-check") == 0)
+        return load_check();
+    test_loader();
+    test_dispatch();
+    test_frames();
+    test_syscalls();
+    test_adversarial();
+    test_guest();
+    printf("vm_test: all green\n");
+    return 0;
+}

@@ -1,0 +1,10 @@
+# Parity anchor: face_midnight against the scripted face (E1).
+# --- prologue: stage + run the compiled examples/face.lua ---
+push_file build/face.rbc
+run
+# --- the C-face suite, replayed byte-for-byte ---
+# calendar rollover: date advances across midnight (spec §7.3)
+set_time 2026 7 16 23 59 55
+wait 5000
+touch
+assert_display 7725002425

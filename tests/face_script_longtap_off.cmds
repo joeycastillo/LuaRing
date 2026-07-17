@@ -1,0 +1,8 @@
+# Parity anchor: face_longtap_off against the scripted face (E1).
+# --- prologue: stage + run the compiled examples/face.lua ---
+push_file build/face.rbc
+run
+# --- the C-face suite, replayed byte-for-byte ---
+# long-tap powers off (spec §5)
+touch 900
+assert_power off

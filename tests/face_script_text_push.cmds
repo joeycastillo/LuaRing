@@ -1,0 +1,8 @@
+# Parity anchor: face_text_push against the scripted face (E1).
+# --- prologue: stage + run the compiled examples/face.lua ---
+push_file build/face.rbc
+run
+# --- the C-face suite, replayed byte-for-byte ---
+# a text push reaches the guest and the display (spec §7.3)
+text JOEY
+assert_display 64785B6E00

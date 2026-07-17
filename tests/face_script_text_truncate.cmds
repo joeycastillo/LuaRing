@@ -1,0 +1,10 @@
+# Parity anchor: face_text_truncate against the scripted face (E1).
+# --- prologue: stage + run the compiled examples/face.lua ---
+push_file build/face.rbc
+run
+# --- the C-face suite, replayed byte-for-byte ---
+# marquee is dead (3b spec decision 2): >5 chars truncate to the window
+text HELLO JOEY
+assert_display 3E5B525278
+wait 400
+assert_display 3E5B525278

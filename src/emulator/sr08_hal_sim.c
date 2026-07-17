@@ -8,7 +8,7 @@
 
 static struct {
     uint8_t  seg[5];
-    bool     heart, shoes;
+    bool     fault, done;
     bool     power;
     uint32_t now_ms;
     uint16_t battery_mv;
@@ -25,13 +25,13 @@ void sr08_hal_init(void)
 
 void sr08_display_write(const uint8_t seg[5]) { memcpy(sim.seg, seg, 5); }
 void sr08_display_power(bool on)              { sim.power = on; }
-void sr08_icons_write(bool heart, bool shoes) { sim.heart = heart; sim.shoes = shoes; }
+void sr08_icons_write(bool fault, bool done) { sim.fault = fault; sim.done = done; }
 
 void sr08_display_read(uint8_t out_seg[5])    { memcpy(out_seg, sim.seg, 5); }
-void sr08_icons_read(bool *out_heart, bool *out_shoes)
+void sr08_icons_read(bool *out_fault, bool *out_done)
 {
-    *out_heart = sim.heart;
-    *out_shoes = sim.shoes;
+    *out_fault = sim.fault;
+    *out_done = sim.done;
 }
 bool sr08_power_read(void)                    { return sim.power; }
 

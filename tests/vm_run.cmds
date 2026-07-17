@@ -1,0 +1,36 @@
+# push_file/run: compiled blobs staged through the binary channel's
+# harness stand-in, run in the VM guest. Fixtures: tests/scripts/*.lua,
+# compiled to build/tests/ by make. On the bench, sr08 run translates
+# push_file to a real binary push over the bytecode characteristic.
+
+# --- show_hi: power(1) show("HI") sleep(FOREVER) -> "HI" holds ---
+push_file build/tests/show_hi.rbc
+run
+assert_display 3E24000000
+assert_icons 0 0
+assert_power on
+
+# --- fault_div0 -> trap: fault icon + ERR, held, console reports ---
+push_file build/tests/fault_div0.rbc
+run
+assert_icons 1 0
+assert_display 5B18180000
+# the console still answers while the fault holds (invariant 3 posture)
+clk
+
+# --- clean_exit -> done icon, back to the face ---
+push_file build/tests/clean_exit.rbc
+run
+assert_icons 0 1
+# the face is the guest again: pin the clock, then read the TIME page.
+# (On hardware the clock persists across runs — bench 2026-07-17: this
+# assert once assumed the boot default and met "09 32" instead. Never
+# assume the device clock; set it.)
+set_time 2026 1 1 0 0 0
+assert_display 7777007777
+
+# --- a fresh run clears the icons ---
+push_file build/tests/show_hi.rbc
+run
+assert_icons 0 0
+assert_display 3E24000000

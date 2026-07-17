@@ -12,7 +12,7 @@ static bool enabled, color;
 
 static struct {
     uint8_t seg[5];
-    bool    heart, shoes, power;
+    bool    fault, done, power;
     bool    valid;
 } last;
 
@@ -31,7 +31,7 @@ static void trim_and_put(char *row)
     fprintf(stderr, "%s\n", row);
 }
 
-static void draw(const uint8_t seg[5], bool heart, bool shoes, bool power)
+static void draw(const uint8_t seg[5], bool fault, bool done, bool power)
 {
     if (!power) {
         fprintf(stderr, "(display off)\n\n");
@@ -54,8 +54,8 @@ static void draw(const uint8_t seg[5], bool heart, bool shoes, bool power)
                  (b & 0x20) ? '|' : ' ');
         strcat(r2, cell);
     }
-    if (heart) strcat(r1, color ? " \x1b[31m\xe2\x99\xa5\x1b[0m" : " \xe2\x99\xa5");
-    if (shoes) strcat(r2, color ? " \x1b[32m\xf0\x9f\x91\x9f\x1b[0m" : " \xf0\x9f\x91\x9f");
+    if (fault) strcat(r1, color ? " \x1b[31m\xe2\x99\xa5\x1b[0m" : " \xe2\x99\xa5");
+    if (done) strcat(r2, color ? " \x1b[32m\xf0\x9f\x91\x9f\x1b[0m" : " \xf0\x9f\x91\x9f");
 
     trim_and_put(r0);
     trim_and_put(r1);
@@ -74,13 +74,13 @@ void render_update(void)
 
     if (!enabled) return;
     if (last.valid && memcmp(seg, last.seg, 5) == 0 &&
-        h == last.heart && s == last.shoes && p == last.power)
+        h == last.fault && s == last.done && p == last.power)
         return;
 
     draw(seg, h, s, p);
     memcpy(last.seg, seg, 5);
-    last.heart = h;
-    last.shoes = s;
+    last.fault = h;
+    last.done = s;
     last.power = p;
     last.valid = true;
 }

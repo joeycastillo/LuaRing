@@ -1,0 +1,8 @@
+# Parity anchor: face_boot against the scripted face (E1).
+# --- prologue: stage + run the compiled examples/face.lua ---
+push_file build/face.rbc
+run
+# --- the C-face suite, replayed byte-for-byte ---
+# boot: TIME page, default clock 2026-01-01 00:00 -> "00 00" (spec §7.3)
+assert_display 7777007777
+assert_power on

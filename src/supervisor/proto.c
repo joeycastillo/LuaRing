@@ -6,9 +6,11 @@
 
 #include "hal/sr08_hal.h"
 #include "supervisor/clock.h"
+#include "supervisor/guest.h"
 #include "supervisor/proto.h"
 #include "supervisor/script_api_sup.h"
 #include "supervisor/supervisor.h"
+#include "supervisor/vm_guest.h"
 
 static int hex_nibble(char c)
 {
@@ -55,7 +57,7 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
         sr08_display_read(s);
         sr08_icons_read(&h, &sh);
         snprintf(reply, cap,
-                 "OK display %02X %02X %02X %02X %02X | heart=%d shoes=%d | power=%s",
+                 "OK display %02X %02X %02X %02X %02X | fault=%d done=%d | power=%s",
                  s[0], s[1], s[2], s[3], s[4], (int)h, (int)sh,
                  sr08_power_read() ? "on" : "off");
 
@@ -87,7 +89,7 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
             snprintf(reply, cap, "OK assert_icons");
         } else {
             snprintf(reply, cap,
-                     "ERR assert_icons expected heart=%d shoes=%d actual heart=%d shoes=%d",
+                     "ERR assert_icons expected fault=%d done=%d actual fault=%d done=%d",
                      (int)wh, (int)ws, (int)h, (int)sh);
         }
 
@@ -202,6 +204,29 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
         snprintf(reply, cap, sr08_platform_breaker_clear()
                  ? "OK breaker_clear"
                  : "OK breaker_clear (no breaker on this backend)");
+
+    } else if (strcmp(verb, "run") == 0) {
+        // Bytecode arrives over the dedicated binary characteristic (ring)
+        // or the harness's push_file (emulator); run is control, not bulk.
+        if (!vm_guest_ready()) {
+            snprintf(reply, cap, "ERR run: no blob staged");
+            return;
+        }
+        sr08_icons_write(false, false);   // fresh run, fresh signals
+        supervisor_set_guest(&VM_GUEST);
+        if (!supervisor_running()) supervisor_start();
+        snprintf(reply, cap, "OK run");
+
+    } else if (strcmp(verb, "status") == 0) {
+        if (supervisor_active_guest() != &VM_GUEST) {
+            snprintf(reply, cap, "OK status guest=face");
+        } else {
+            vm_result_t r = vm_guest_last_result();
+            static const char *names[] = { "sleep", "slice", "exited", "fault" };
+            snprintf(reply, cap, "OK status guest=vm result=%s kind=%d pc=%u",
+                     names[r], vm_guest_fault_kind(),
+                     (unsigned)vm_guest_fault_pc());
+        }
 
     } else if (strcmp(verb, "clk") == 0) {
         // Clock diagnostics (3b): raw backend slots vs accumulated ms.

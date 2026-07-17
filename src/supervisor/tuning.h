@@ -11,4 +11,9 @@
 // Battery cache staleness (spec P3a-6).
 #define SR08_BATTERY_STALE_MS 5000u
 
+// VM ops per slice (Phase 5, spec §9): the D7 radio guarantee — control
+// returns to the supervisor at most this many ops after it leaves, no
+// matter what the guest does. Conservative default; tune on the bench.
+#define SR08_VM_OPS_PER_SLICE 256u
+
 #endif

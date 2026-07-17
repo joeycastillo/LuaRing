@@ -78,9 +78,13 @@ TARGET_SRCS := \
   src/supervisor/clock.c \
   src/supervisor/font.c \
   src/supervisor/gesture.c \
+  src/supervisor/loader.c \
   src/supervisor/proto.c \
   src/supervisor/script_api.c \
   src/supervisor/supervisor.c \
+  src/supervisor/vm_guest.c \
+  src/vm/vm.c \
+  src/vm/vm_syscalls.c \
   src/target/config/user_custs1_def.c \
   src/target/sr08_hal_ring.c \
   src/target/user_proxr.c \

@@ -1,0 +1,17 @@
+# Parity anchor: face_pages against the scripted face (E1).
+# --- prologue: stage + run the compiled examples/face.lua ---
+push_file build/face.rbc
+run
+# --- the C-face suite, replayed byte-for-byte ---
+# tap cycles TIME -> DATE -> BATT -> TEXT -> TIME (spec §5)
+set_time 2026 7 16 8 45 0
+set_battery_mv 3820
+battery
+touch
+assert_display 772500247B
+touch
+assert_display 006D7F5D77
+touch
+assert_display 6B18777F00
+touch
+assert_display 777F002E6B

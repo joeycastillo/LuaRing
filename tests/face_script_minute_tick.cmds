@@ -1,0 +1,10 @@
+# Parity anchor: face_minute_tick against the scripted face (E1).
+# --- prologue: stage + run the compiled examples/face.lua ---
+push_file build/face.rbc
+run
+# --- the C-face suite, replayed byte-for-byte ---
+# the clock ticks while displayed, inside the timeout window (spec §7.3)
+set_time 2026 7 16 8 44 55
+assert_display 777F002E2E
+wait 5000
+assert_display 777F002E6B

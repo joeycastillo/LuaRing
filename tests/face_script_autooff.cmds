@@ -1,0 +1,13 @@
+# Parity anchor: face_autooff against the scripted face (E1).
+# --- prologue: stage + run the compiled examples/face.lua ---
+push_file build/face.rbc
+run
+# --- the C-face suite, replayed byte-for-byte ---
+# auto-off at 10s; any touch wakes to TIME with the gesture consumed (spec §5)
+wait 10000
+assert_power off
+touch
+assert_power on
+assert_display 7777007777
+touch
+assert_display 7724007724

@@ -77,6 +77,30 @@ int main(int argc, char **argv)
                 snprintf(reply, sizeof reply, "OK touch");
             }
 
+        } else if (strcmp(verb, "push_file") == 0) {
+            // The harness's stand-in for the ring's binary bytecode
+            // characteristic: stage a compiled .rbc from disk. On the
+            // bench, sr08 run translates this to a real binary push.
+            char path[200] = "";
+            uint8_t blob[2049];   // LOADER_MAX + 1: oversize must fail, not truncate
+            if (sscanf(p, "push_file %199s", path) != 1) {
+                snprintf(reply, sizeof reply, "ERR push_file needs <path>");
+            } else {
+                FILE *f = fopen(path, "rb");
+                if (!f) {
+                    snprintf(reply, sizeof reply, "ERR push_file cannot open %s", path);
+                } else {
+                    size_t n = fread(blob, 1, sizeof blob, f);
+                    fclose(f);
+                    const char *err = "?";
+                    if (supervisor_stage_blob(blob, (uint32_t)n, &err)) {
+                        snprintf(reply, sizeof reply, "OK push ready %u", (unsigned)n);
+                    } else {
+                        snprintf(reply, sizeof reply, "ERR push_file %s", err);
+                    }
+                }
+            }
+
         } else if (strcmp(verb, "set_battery_mv") == 0) {
             unsigned long mv;
             if (sscanf(p, "set_battery_mv %lu", &mv) == 1 && mv <= 65535) {

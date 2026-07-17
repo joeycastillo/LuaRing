@@ -43,8 +43,11 @@
 #include "user_custs1_def.h"      // console attribute indices
 
 #include "hal/sr08_hal.h"
+#include "supervisor/guest.h"
+#include "supervisor/loader.h"
 #include "supervisor/proto.h"
 #include "supervisor/supervisor.h"
+#include "supervisor/vm_guest.h"
 #include "sr08_hal_ring.h"
 
 // ------------------------------------------------------- supervisor host --
@@ -200,6 +203,69 @@ static void console_on_write(const struct custs1_val_write_ind *ind)
     console_notify_reply(ind->conidx, reply, rlen);
 }
 
+// ---------------------------------------------- bytecode stream (Phase 5) --
+// BYTECODE_RX carries a compiled .rbc: a 12-byte "RBCP" prologue (total
+// u32, crc u32, LE) then the raw blob, no other framing. When the declared
+// total has arrived the blob is validated and mounted as the VM guest;
+// the verdict notifies back on CONSOLE_TX ("OK push ready N" / "ERR ...").
+// `run` stays a console verb — control, not bulk (P5-4 final form).
+
+static uint32_t bstream_remaining;   // bytes still expected; 0 = idle
+static uint32_t bstream_crc;
+
+static uint32_t rd32le(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void bytecode_on_write(const struct custs1_val_write_ind *ind)
+{
+    char reply[96];
+    reply[0] = '\0';
+
+    if (bstream_remaining == 0) {
+        if (ind->length == 12 && memcmp(ind->value, "RBCP", 4) == 0) {
+            uint32_t total = rd32le(ind->value + 4);
+            bstream_crc    = rd32le(ind->value + 8);
+            // Never restage under a running VM: the staging buffer IS
+            // its code. Hand the ring back to the face first.
+            if (supervisor_active_guest() == &VM_GUEST)
+                supervisor_set_guest(&FACE_GUEST);
+            if (loader_begin(total))
+                bstream_remaining = total;   // silent until complete
+            else
+                snprintf(reply, sizeof reply, "ERR push begin (max %u)",
+                         (unsigned)LOADER_MAX);
+        } else {
+            snprintf(reply, sizeof reply,
+                     "ERR push expects the 12-byte RBCP prologue");
+        }
+    } else if (!loader_chunk(ind->value, ind->length)) {
+        bstream_remaining = 0;
+        snprintf(reply, sizeof reply, "ERR push chunk past the declared total");
+    } else {
+        bstream_remaining -= ind->length;   // loader_chunk bounded it
+        if (bstream_remaining == 0) {
+            const uint8_t *blob;
+            size_t len;
+            const char *err = "?";
+            if (!loader_end(bstream_crc, &blob, &len))
+                snprintf(reply, sizeof reply, "ERR push CRC mismatch");
+            else if (!vm_guest_load(blob, len, &err))
+                snprintf(reply, sizeof reply, "ERR push bad blob (%s)", err);
+            else
+                snprintf(reply, sizeof reply, "OK push ready %u", (unsigned)len);
+        }
+    }
+
+    if (reply[0] != '\0') {
+        uint16_t rlen = (uint16_t)strlen(reply);
+        reply[rlen++] = '\n';
+        console_notify_reply(ind->conidx, reply, rlen);
+    }
+}
+
 // ------------------------------------------------------------- BLE glue --
 
 static void app_wakeup_cb(void)
@@ -262,6 +328,8 @@ void on_suotar_status_change(const uint8_t suotar_event)
 void user_app_on_disconnect(struct gapc_disconnect_ind const *param)
 {
     arch_printf("BLE Disconnected\r\n");
+    bstream_remaining = 0;   // a half-open bytecode stream must not
+                             // swallow the next session's prologue
     default_app_on_disconnect(NULL);
 
 #if (BLE_BATT_SERVER)
@@ -325,6 +393,8 @@ void user_catch_rest_hndl(ke_msg_id_t const msgid,
                 (struct custs1_val_write_ind const *) param;
             if (ind->handle == SR08_CONSOLE_IDX_RX_VAL)
                 console_on_write(ind);
+            else if (ind->handle == SR08_CONSOLE_IDX_BC_VAL)
+                bytecode_on_write(ind);
         } break;
 
         default:

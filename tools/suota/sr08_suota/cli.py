@@ -55,7 +55,51 @@ def cmd_info(args, log) -> int:
     return 0
 
 
+def _push_script(args, log) -> int:
+    """Stage a script on the ring over the console (RAM, volatile): compile
+    a .lua (or read a .rbc), send the push verbs, optionally run it."""
+    from . import console as con
+
+    try:
+        if args.image.endswith(".lua"):
+            from . import lang
+            with open(args.image, "r", encoding="utf-8") as f:
+                source = f.read()
+            blob = lang.compile(source)
+            log.info("compiled %s: %d bytes of bytecode", args.image, len(blob))
+        else:
+            with open(args.image, "rb") as f:
+                blob = f.read()
+    except OSError as e:
+        log.error("%s", e)
+        return 1
+    except Exception as e:  # lang.LangError carries the line; print and stop
+        log.error("%s: %s", args.image, e)
+        return 1
+
+    async def go():
+        c = con.Console()
+        name = await c.open(args.device, timeout=args.timeout)
+        log.debug("connected: %s", name)
+        try:
+            reply = await c.push_blob(blob)
+            log.info("push %d B -> %s", len(blob), reply)
+            if reply.startswith("ERR"):
+                return 1
+            if args.run:
+                reply = await c.verb("run")
+                log.info("run -> %s", reply)
+                return 0 if reply.startswith("OK") else 1
+        finally:
+            await c.close()
+        return 0
+
+    return asyncio.run(go())
+
+
 def cmd_push(args, log) -> int:
+    if args.image.endswith((".lua", ".rbc")):
+        return _push_script(args, log)
     img = image.load(args.image, force=args.force)
     if args.force:
         problems = image.validate(img)
@@ -160,6 +204,31 @@ def cmd_run(args, log) -> int:
     return asyncio.run(go())
 
 
+def cmd_compile(args, log) -> int:
+    from . import lang
+
+    try:
+        with open(args.source, "r", encoding="utf-8") as f:
+            source = f.read()
+    except OSError as e:
+        log.error("%s", e)
+        return 1
+    try:
+        blob = lang.compile(source)
+    except lang.LangError as e:
+        log.error("%s: %s", args.source, e)
+        return 1
+    out = args.output or (args.source.rsplit(".", 1)[0] + ".rbc")
+    with open(out, "wb") as f:
+        f.write(blob)
+    log.info("%s -> %s (%d bytes)", args.source, out, len(blob))
+    if args.disasm:
+        from .lang import rbc
+        for off, line in zip(rbc.disasm_offsets(blob), rbc.disasm(blob)):
+            print(f"{off:5d}  {line}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="sr08", description="SR08 ring SUOTA CLI")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -172,8 +241,10 @@ def main(argv=None) -> int:
     ip.add_argument("device", help="device name substring or CoreBluetooth UUID")
     ip.add_argument("--timeout", type=float, default=5.0, help="scan duration in seconds (default 5)")
 
-    pp = sub.add_parser("push", help="flash a SUOTA image")
-    pp.add_argument("image", help="packed OTA image (make ota output)")
+    pp = sub.add_parser("push", help="flash a SUOTA image, or stage a .lua/.rbc script over the console")
+    pp.add_argument("image", help="packed OTA image (make ota output), or a .lua/.rbc script")
+    pp.add_argument("--run", action="store_true",
+                    help="after staging a script, send the run verb (script pushes only)")
     pp.add_argument("--device", help="device name substring or UUID (default: the single SR08 in range)")
     pp.add_argument("--bank", choices=["oldest", "1", "2"], default="oldest", help="image bank (default oldest)")
     pp.add_argument("--block-size", type=int, default=240, help="SUOTA block size, 1-240 (default 240)")
@@ -203,6 +274,11 @@ def main(argv=None) -> int:
     rp.add_argument("--device", help="device name substring or UUID (default: the single SR08 in range)")
     rp.add_argument("--timeout", type=float, default=30.0, help="scan timeout in seconds (default 30)")
 
+    lp = sub.add_parser("compile", help="compile a Lua-subset script to .rbc bytecode")
+    lp.add_argument("source", help="the .lua source file")
+    lp.add_argument("-o", "--output", help="output path (default: source with .rbc)")
+    lp.add_argument("--disasm", action="store_true", help="print the bytecode disassembly")
+
     args = ap.parse_args(argv)
     if args.command == "push":
         if not 1 <= args.block_size <= 240:
@@ -212,7 +288,8 @@ def main(argv=None) -> int:
 
     log = setup_logging(args.command)
     handler = {"scan": cmd_scan, "info": cmd_info, "push": cmd_push,
-               "verb": cmd_verb, "console": cmd_console, "run": cmd_run}[args.command]
+               "verb": cmd_verb, "console": cmd_console, "run": cmd_run,
+               "compile": cmd_compile}[args.command]
     try:
         return handler(args, log)
     except KeyboardInterrupt:
