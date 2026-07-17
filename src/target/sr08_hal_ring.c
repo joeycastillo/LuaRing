@@ -339,8 +339,12 @@ static void resume_from_sleep(void)
 // the hardware edge and this callback).
 static void touch_edge_cb(void)
 {
-    resume_from_sleep();
+    // Direction FIRST: resume_from_sleep() runs periph_init when the chip
+    // slept, and periph_init -> app_button_enable -> bootstrap REWRITES
+    // armed_release from the pin level -- reading it afterwards inverted
+    // the first edge of every wake touch.
     bool down = !armed_release;   // armed for release -> this IS the release
+    resume_from_sleep();
     phys_down = down;
     touch_enqueue(down);
     sr08_ring_touch_bootstrap();
