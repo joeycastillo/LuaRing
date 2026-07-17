@@ -2,7 +2,7 @@
 #include <string.h>
 
 #include "hal/sr08_hal.h"
-#include "hal/sim/sr08_hal_sim.h"
+#include "emulator/sr08_hal_sim.h"
 
 #define TOUCH_QUEUE_CAP 8u
 

@@ -4,7 +4,7 @@ SANFLAGS := -fsanitize=address,undefined
 
 CORE_SRCS := $(wildcard src/supervisor/*.c)
 GUEST_SRCS := $(wildcard src/guest/*.c)
-SIM_SRCS  := $(wildcard src/hal/sim/*.c) $(wildcard src/emulator/*.c)
+SIM_SRCS  := $(wildcard src/emulator/*.c)
 RING_SRCS :=   # empty until Phase 0 / 3b
 
 HDRS := $(shell find src -name '*.h')

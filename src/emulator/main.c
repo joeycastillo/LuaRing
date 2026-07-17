@@ -6,7 +6,7 @@
 #include <unistd.h>
 
 #include "hal/sr08_hal.h"
-#include "hal/sim/sr08_hal_sim.h"
+#include "emulator/sr08_hal_sim.h"
 #include "supervisor/proto.h"
 #include "supervisor/supervisor.h"
 #include "emulator/render.h"
