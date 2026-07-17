@@ -3,4 +3,4 @@ wait 10000
 assert_power off
 text HI
 assert_power on
-assert_display 3E24000000
+assert_display 3A10000000

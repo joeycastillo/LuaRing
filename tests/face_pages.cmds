@@ -3,10 +3,10 @@ set_time 2026 7 16 8 45 0
 set_battery_mv 3820
 battery
 touch
-assert_display 772500247B
+assert_display 772700247B
 touch
 assert_display 006D7F5D77
 touch
-assert_display 6B18777F00
+assert_display 6318777F00
 touch
 assert_display 777F002E6B

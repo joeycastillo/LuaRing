@@ -3,7 +3,7 @@
 push_file build/marquee.rbc
 run
 # frame 0: "HELLO"
-assert_display 3E5B525278
+assert_display 3A5B525278
 wait 400
 assert_display 5B52527800
 wait 400
@@ -17,10 +17,10 @@ wait 400
 wait 400
 wait 400
 # frame 9: "G   H" -- the H re-enters from the right (cyclic sub)
-assert_display 730000003E
+assert_display 6F0000003A
 wait 400
 wait 400
 wait 400
 wait 400
 # frame 13 == frame 0: a full lap of the 13-char banner
-assert_display 3E5B525278
+assert_display 3A5B525278

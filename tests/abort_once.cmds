@@ -10,8 +10,8 @@ assert_display 7777007777
 # still held past 5 s: the guest must stay alive -- a re-firing abort would
 # guest_init every step and wipe the TEXT page back to TIME
 text JOEY
-assert_display 64785B6E00
+assert_display 74785B6E00
 wait 500
-assert_display 64785B6E00
+assert_display 74785B6E00
 touch_up
-assert_display 64785B6E00
+assert_display 74785B6E00

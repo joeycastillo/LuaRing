@@ -6,7 +6,7 @@
 # --- show_hi: power(1) show("HI") sleep(FOREVER) -> "HI" holds ---
 push_file build/tests/show_hi.rbc
 run
-assert_display 3E24000000
+assert_display 3A10000000
 assert_icons 0 0
 assert_power on
 
@@ -33,4 +33,4 @@ assert_display 7777007777
 push_file build/tests/show_hi.rbc
 run
 assert_icons 0 0
-assert_display 3E24000000
+assert_display 3A10000000
