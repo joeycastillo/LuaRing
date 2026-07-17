@@ -16,5 +16,6 @@ bool sapi_push_text(const char *s);              // text verb; false = too long/
 void sapi_raise_event(void);                     // e.g. clock changed
 bool sapi_take_event(void);                      // scheduler: consume event flag
 bool sapi_battery_force(uint16_t *out_mv);       // battery verb; updates cache
+void sapi_i2c_quiesce(void);                     // S6: rest the bus devices
 
 #endif

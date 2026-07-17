@@ -42,3 +42,12 @@ uint16_t vm_sys_get_text(char *buf, uint16_t cap)
     script_get_text(buf, cap);
     return (uint16_t)strlen(buf);
 }
+
+int32_t vm_sys_i2c_read(uint8_t addr, uint8_t reg) { return script_i2c_read(addr, reg); }
+
+bool vm_sys_i2c_write(uint8_t addr, uint8_t reg, uint8_t val)
+{
+    return script_i2c_write(addr, reg, val);
+}
+
+bool vm_sys_p30(void) { return script_p30(); }

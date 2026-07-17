@@ -15,12 +15,21 @@ static struct {
     bool     battery_pending;
     sr08_touch_event_t queue[TOUCH_QUEUE_CAP];
     unsigned q_head, q_len;
+    struct { uint8_t regs[256]; uint8_t ptr; } i2c_dev[2];   // [0]=0x18, [1]=0x44
+    int  i2c_wedge;   // 0 off, 1 soft (recover clears), 2 hard (recover fails)
+    bool p30;
 } sim;
 
 void sr08_hal_init(void)
 {
     memset(&sim, 0, sizeof sim);
     sim.battery_mv = 3800;
+    // The fake bus wears the real ring's discovered identity: the four
+    // bench-verified ID bytes from hardware-reference §8, so pipe tests
+    // and the hw smoke assert the same WHO_AM_I truth.
+    sim.i2c_dev[0].regs[0x00] = 0xF1;
+    sim.i2c_dev[0].regs[0x0F] = 0x11;
+    sim.i2c_dev[1].regs[0x00] = 0x27;
 }
 
 void sr08_display_write(const uint8_t seg[5]) { memcpy(sim.seg, seg, 5); }
@@ -64,6 +73,49 @@ bool sr08_battery_read_complete(uint16_t *out_mv)
     return true;
 }
 
+// -- i2c: a fake register-convention bus. The first written byte sets
+// the device's register pointer; further writes and all reads
+// auto-increment (uint8_t ptr wraps at 256, like the real parts).
+static int i2c_dev_index(uint8_t addr)
+{
+    if (addr == 0x18) return 0;
+    if (addr == 0x44) return 1;
+    return -1;
+}
+
+sr08_i2c_status_t sr08_i2c_xfer(uint8_t addr, const uint8_t *w, uint8_t wlen,
+                                uint8_t *r, uint8_t rlen)
+{
+    if (wlen > 32 || rlen > 32) return SR08_I2C_ERR;
+    if (sim.i2c_wedge) return SR08_I2C_ERR;
+    int d = i2c_dev_index(addr);
+    if (d < 0) return SR08_I2C_NACK;
+    for (uint8_t i = 0; i < wlen; i++) {
+        if (i == 0) sim.i2c_dev[d].ptr = w[0];
+        else        sim.i2c_dev[d].regs[sim.i2c_dev[d].ptr++] = w[i];
+    }
+    for (uint8_t i = 0; i < rlen; i++)
+        r[i] = sim.i2c_dev[d].regs[sim.i2c_dev[d].ptr++];
+    return SR08_I2C_OK;
+}
+
+bool sr08_i2c_recover(void)
+{
+    if (sim.i2c_wedge == 2) return false;   // hard wedge: recovery fails too
+    sim.i2c_wedge = 0;
+    return true;
+}
+
+bool sr08_p30_read(void) { return sim.p30; }
+
 // -- puppet strings -------------------------------------------
 void sim_clock_advance(uint32_t ms)  { sim.now_ms += ms; }
 void sim_set_battery_mv(uint16_t mv) { sim.battery_mv = mv; }
+
+void sim_i2c_seed(uint8_t addr, uint8_t reg, uint8_t val)
+{
+    int d = i2c_dev_index(addr);
+    if (d >= 0) sim.i2c_dev[d].regs[reg] = val;
+}
+void sim_i2c_wedge(int mode) { sim.i2c_wedge = mode; }
+void sim_p30_set(bool level) { sim.p30 = level; }

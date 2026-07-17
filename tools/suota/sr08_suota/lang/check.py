@@ -31,9 +31,19 @@ BUILTINS = {
     "sleep":        (13, 1, False),
     "len":          (14, 1, True),
     "sub":          (15, 3, True),
+    "i2c_read":     (16, 2, True),
+    "i2c_write":    (17, 3, True),
+    "p30":          (18, 0, True),
 }
 
 CONSTS = {"NONE": 0, "TAP": 1, "LONG_TAP": 2, "FOREVER": 0xFFFFFFFF}
+
+# Literal-argument ranges (spec S4): the checker rejects what it can see
+# at compile time; computed values are the VM's SYSCALL trap at runtime.
+LITERAL_RANGES = {
+    "i2c_read":  ((0, 127), (0, 255)),
+    "i2c_write": ((0, 127), (0, 255), (0, 255)),
+}
 
 VM_GLOBALS_MAX = 64
 VM_LOCALS_MAX = 16
@@ -268,6 +278,11 @@ class _Checker:
                     f"got {len(call.args)}", call.line)
             if value_position and not returns_value:
                 raise LangError(f"{name}() returns no value", call.line)
+            for arg, (lo, hi) in zip(call.args, LITERAL_RANGES.get(name, ())):
+                if isinstance(arg, ast.Num) and not lo <= arg.value <= hi:
+                    raise LangError(
+                        f"{name}() argument {arg.value} out of range {lo}..{hi}",
+                        arg.line)
             self.info.res[id(call)] = ("builtin", index, returns_value)
             return
         if name in self.info.funcs:

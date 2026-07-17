@@ -1,0 +1,12 @@
+# S7 from the script's seat: a soft wedge heals via the supervisor's
+# recover+retry (the script never notices); a hard wedge surfaces as -1
+# (S4: a value). The second run's quiesce fires against the hard wedge
+# and is blind to its failure — exactly S6's "NACKs and errors ignored".
+push_file build/tests/i2c_who.rbc
+i2c_wedge on
+run
+assert_display 2427000000
+i2c_wedge hard
+run
+assert_display 0824000000
+i2c_wedge off

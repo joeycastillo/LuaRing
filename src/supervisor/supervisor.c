@@ -120,6 +120,7 @@ void supervisor_init(void)
     gesture_init();
     clock_init();
     sapi_init();
+    sapi_i2c_quiesce();   // S6: boot from a known bus state
     active_guest->init();
     pump_guest();
 }
@@ -144,6 +145,8 @@ void supervisor_start(void)
 
 void supervisor_set_guest(const guest_vtable_t *g)
 {
+    if (active_guest == &VM_GUEST)
+        sapi_i2c_quiesce();   // S6: the script's bus state dies with it
     active_guest = g;
     if (running) {
         sapi_drain_gestures();   // the new guest starts with clean input

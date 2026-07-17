@@ -51,3 +51,25 @@ void script_get_text(char *buf, size_t cap)
     strncpy(buf, stub_text, cap - 1);
     buf[cap - 1] = '\0';
 }
+
+int32_t stub_i2c_result = 0x11;
+bool    stub_i2c_write_ok = true;
+uint8_t stub_i2c_addr, stub_i2c_reg, stub_i2c_val;
+bool    stub_p30;
+
+int32_t script_i2c_read(uint8_t addr, uint8_t reg)
+{
+    stub_i2c_addr = addr;
+    stub_i2c_reg = reg;
+    return stub_i2c_result;
+}
+
+bool script_i2c_write(uint8_t addr, uint8_t reg, uint8_t val)
+{
+    stub_i2c_addr = addr;
+    stub_i2c_reg = reg;
+    stub_i2c_val = val;
+    return stub_i2c_write_ok;
+}
+
+bool script_p30(void) { return stub_p30; }

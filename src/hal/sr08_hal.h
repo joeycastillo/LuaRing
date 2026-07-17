@@ -1,4 +1,4 @@
-// sr08_hal.h — supervisor <-> hardware. v0 (Phase 2).
+// sr08_hal.h — supervisor <-> hardware. v1 (i2c arc; v0 Phase 2).
 // Only the supervisor includes this; only sr08_hal_*.c sees vendor headers.
 #ifndef SR08_HAL_H
 #define SR08_HAL_H
@@ -44,5 +44,19 @@ uint32_t sr08_now_ms(void);
 // May take arbitrarily many polls; the sim completes on the first.
 void sr08_request_battery_read(void);
 bool sr08_battery_read_complete(uint16_t *out_mv);
+
+// -- I2C: one transaction primitive (spec S5). Write wlen bytes, ------
+// repeated-start, read rlen bytes; either length may be zero. wlen and
+// rlen are capped at 32 — the invariant-2 bound: worst-case bus hold
+// ~3 ms at 100 kHz, so the radio never waits longer on one syscall.
+// Lengths above the cap are a caller bug -> SR08_I2C_ERR. Three-valued
+// status because the supervisor's policy distinguishes a clean NACK
+// (normal; scanners probe dead addresses) from a bus error (recover +
+// retry once). Scripts only ever see -1/false.
+typedef enum { SR08_I2C_OK, SR08_I2C_NACK, SR08_I2C_ERR } sr08_i2c_status_t;
+sr08_i2c_status_t sr08_i2c_xfer(uint8_t addr, const uint8_t *w, uint8_t wlen,
+                                uint8_t *r, uint8_t rlen);
+bool sr08_i2c_recover(void);   // nine clocks + STOP; true if lines idle high after
+bool sr08_p30_read(void);      // the mystery wire (hardware-reference §8/§9)
 
 #endif

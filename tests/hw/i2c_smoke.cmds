@@ -1,0 +1,22 @@
+# i2c_smoke.cmds -- the raw bus on the physical ring over the GATT
+# console. Probe half needs nothing staged. The quiesce drill needs:
+#   sr08 push tests/scripts/i2c_wake_forever.lua      (stage, do NOT --run)
+#   sr08 run tests/hw/i2c_smoke.cmds
+stop
+start
+# Phase-0a discoveries as standing regressions (hardware-reference §8),
+# including the HRS3300 identity cross-check §8 has been waiting for:
+assert_i2c 18 0f 11
+assert_i2c 44 00 27
+assert_i2c 44 0f 00
+assert_i2c 51 00 nack
+# the mystery wire, observed not asserted (idle-low is the lead):
+p30
+# quiesce drill (S6): wake the accel from the staged script, abort it,
+# the supervisor rests the bus.
+run
+assert_i2c 18 20 57
+touch_down
+wait 5200
+touch_up
+assert_i2c 18 20 00

@@ -110,6 +110,35 @@ int main(int argc, char **argv)
                 snprintf(reply, sizeof reply, "ERR set_battery_mv needs <mv>");
             }
 
+        } else if (strcmp(verb, "i2c_seed") == 0) {
+            unsigned a, rg, v;
+            if (sscanf(p, "i2c_seed %x %x %x", &a, &rg, &v) == 3
+                && a <= 0x7Fu && rg <= 0xFFu && v <= 0xFFu) {
+                sim_i2c_seed((uint8_t)a, (uint8_t)rg, (uint8_t)v);
+                snprintf(reply, sizeof reply, "OK i2c_seed");
+            } else {
+                snprintf(reply, sizeof reply,
+                         "ERR i2c_seed needs <addr> <reg> <val> (hex)");
+            }
+
+        } else if (strcmp(verb, "i2c_wedge") == 0) {
+            char m[8] = "";
+            (void)sscanf(p, "i2c_wedge %7s", m);
+            if (strcmp(m, "off") == 0)       { sim_i2c_wedge(0); snprintf(reply, sizeof reply, "OK i2c_wedge"); }
+            else if (strcmp(m, "on") == 0)   { sim_i2c_wedge(1); snprintf(reply, sizeof reply, "OK i2c_wedge"); }
+            else if (strcmp(m, "hard") == 0) { sim_i2c_wedge(2); snprintf(reply, sizeof reply, "OK i2c_wedge"); }
+            else snprintf(reply, sizeof reply, "ERR i2c_wedge needs on|hard|off");
+
+        } else if (strcmp(verb, "p30_set") == 0) {
+            char m[4] = "";
+            (void)sscanf(p, "p30_set %3s", m);
+            if (strcmp(m, "0") == 0 || strcmp(m, "1") == 0) {
+                sim_p30_set(m[0] == '1');
+                snprintf(reply, sizeof reply, "OK p30_set");
+            } else {
+                snprintf(reply, sizeof reply, "ERR p30_set needs 0|1");
+            }
+
         } else {
             sr08_proto_handle_line(p, reply, sizeof reply);
         }

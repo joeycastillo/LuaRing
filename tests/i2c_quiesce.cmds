@@ -1,0 +1,30 @@
+# quiesce (S6): every guest termination rests both bus devices — done,
+# fault, quit (abort hold), swap — proven by seeding "awake" values and
+# watching the choke point zero them. (Script-driven wake: i2c_script.cmds.)
+# done:
+i2c_seed 18 20 57
+i2c_seed 44 01 ff
+push_file build/tests/clean_exit.rbc
+run
+assert_icons 0 1
+assert_i2c 18 20 00
+assert_i2c 44 01 00
+# fault:
+i2c_seed 18 20 57
+push_file build/tests/fault_div0.rbc
+run
+assert_icons 1 0
+assert_i2c 18 20 00
+# quit (5 s abort hold) — needs a parked guest:
+push_file build/tests/show_hi.rbc
+run
+i2c_seed 18 20 57
+touch_down
+wait 5200
+touch_up
+assert_i2c 18 20 00
+# swap (stage over a running guest):
+run
+i2c_seed 18 20 57
+push_file build/tests/clean_exit.rbc
+assert_i2c 18 20 00

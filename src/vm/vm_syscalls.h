@@ -16,5 +16,8 @@ int32_t  vm_sys_battery(void);
 int32_t  vm_sys_poll_gesture(void);            // 0 none / 1 tap / 2 long-tap
 bool     vm_sys_text_ready(void);
 uint16_t vm_sys_get_text(char *buf, uint16_t cap);  // returns strlen(buf)
+int32_t  vm_sys_i2c_read(uint8_t addr, uint8_t reg);   // -1 = bus condition
+bool     vm_sys_i2c_write(uint8_t addr, uint8_t reg, uint8_t val);
+bool     vm_sys_p30(void);
 
 #endif
