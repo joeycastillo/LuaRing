@@ -4,7 +4,7 @@ push_file build/tests/fault_div0.rbc
 run
 assert_icons 1 0
 assert_display 7C10767700
-wait 800
+wait 1000
 assert_display 52005D0000
-wait 800
+wait 1000
 assert_display 7C10767700

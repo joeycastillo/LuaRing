@@ -16,7 +16,8 @@
 #define SR08_SHELL_WAKE_MS 10000u
 
 // The fault view's two-beat alternation: trap name <-> "L <line>".
-#define SR08_SHELL_FLASH_MS 800u
+// (800 ms read as too quick on the bench, 2026-07-17.)
+#define SR08_SHELL_FLASH_MS 1000u
 
 // VM ops per slice (Phase 5, spec §9): the D7 radio guarantee — control
 // returns to the supervisor at most this many ops after it leaves, no
