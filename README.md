@@ -49,6 +49,15 @@ First milestone, the big TODO: a watch face showing the time, the date, the batt
 
 ## Flashing
 
-Unchanged from upstream. Uses the Renesas [SUOTA app](https://play.google.com/store/apps/details?id=com.dialog.suota&hl=en) with the settings shown in `OTA_Settings_for_apk.jpg`.
+Firmware goes to the ring over the air (SUOTA) — a sealed ring has no wired path in. This repo ships its own command-line flasher, the `sr08` CLI in `tools/suota/` (Python + [bleak](https://github.com/hbldh/bleak), managed by [uv](https://docs.astral.sh/uv/)):
 
-`Stock_V160.bin` is the original factory firmware.
+```sh
+make flash    # build the target firmware, pack it, push it to the ring
+make scan     # find the ring (and anything else advertising nearby)
+```
+
+The CLI paces itself against the receiver — the stock firmware acknowledges every 240-byte block, and the flasher locksteps on those ACKs — logs every block and status notification to a timestamped file, and refuses to reboot the ring onto an image the receiver flagged as suspect. `uv run --project tools/suota sr08 push --help` lists the diagnostic knobs (pacing, block size, retries, bank selection).
+
+Fallback: the Renesas SUOTA app (iOS, or [Android](https://play.google.com/store/apps/details?id=com.dialog.suota&hl=en)) with the settings shown in `OTA_Settings_for_apk.jpg` — its final "CRC error" on an otherwise-complete transfer is cosmetic. Keep the phone next to the ring for the whole transfer.
+
+`Stock_V160.bin` is the original factory firmware — the recovery image.
