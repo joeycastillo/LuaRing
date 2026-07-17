@@ -18,16 +18,11 @@ assert_display 7C10767700
 # the console still answers while the fault holds (invariant 3 posture)
 clk
 
-# --- clean_exit -> done icon, back to the face ---
+# --- clean_exit -> done icon, back to the shell showing the news ---
 push_file build/tests/clean_exit.rbc
 run
 assert_icons 0 1
-# the face is the guest again: pin the clock, then read the TIME page.
-# (On hardware the clock persists across runs — bench 2026-07-17: this
-# assert once assumed the boot default and met "09 32" instead. Never
-# assume the device clock; set it.)
-set_time 2026 1 1 0 0 0
-assert_display 7777007777
+assert_display 7C78385B00
 
 # --- a fresh run clears the icons ---
 push_file build/tests/show_hi.rbc

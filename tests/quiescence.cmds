@@ -1,6 +1,6 @@
-# repeated reads change nothing
+# repeated reads change nothing (shell-era: boot latches READY)
 display
 display
-assert_display 7777007777
+assert_display 185B3F7C6E
 display
-assert_display 7777007777
+assert_display 185B3F7C6E

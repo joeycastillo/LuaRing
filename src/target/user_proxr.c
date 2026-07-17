@@ -44,6 +44,7 @@
 
 #include "hal/sr08_hal.h"
 #include "supervisor/guest.h"
+#include "supervisor/shell.h"
 #include "supervisor/loader.h"
 #include "supervisor/proto.h"
 #include "supervisor/supervisor.h"
@@ -229,9 +230,9 @@ static void bytecode_on_write(const struct custs1_val_write_ind *ind)
             uint32_t total = rd32le(ind->value + 4);
             bstream_crc    = rd32le(ind->value + 8);
             // Never restage under a running VM: the staging buffer IS
-            // its code. Hand the ring back to the face first.
+            // its code. Hand the ring back to the shell first.
             if (supervisor_active_guest() == &VM_GUEST)
-                supervisor_set_guest(&FACE_GUEST);
+                supervisor_set_guest(&SHELL_GUEST);
             if (loader_begin(total))
                 bstream_remaining = total;   // silent until complete
             else

@@ -1,0 +1,12 @@
+# the abort hold on a running script is a NORMAL exit (I4): green dot,
+# quit latched, the shell showing the news
+push_file build/tests/show_hi.rbc
+run
+assert_display 3A10000000
+touch_down
+wait 5000
+assert_icons 0 1
+assert_display 2F70105A00
+assert_power on
+touch_up
+assert_display 2F70105A00

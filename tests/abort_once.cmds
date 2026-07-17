@@ -1,17 +1,17 @@
 # the abort fires ONCE per hold, not once per step (bench 2026-07-16: a
-# stuck-low pad line kept state != IDLE forever, so the abort re-fired every
-# pump and pinned the display on TIME -- guest_init 100x/sec)
+# stuck-low pad line kept state != IDLE forever, so the abort re-fired
+# every pump). Shell-era probe: a re-firing abort would re-init the shell
+# every pump and re-arm its wake window forever -- fired-once lets the
+# window expire while the pad is STILL HELD.
 touch_down
-wait 600
-assert_power off
-wait 4400
+wait 5000
 assert_power on
-assert_display 7777007777
-# still held past 5 s: the guest must stay alive -- a re-firing abort would
-# guest_init every step and wipe the TEXT page back to TIME
-text JOEY
-assert_display 74785B6E00
-wait 500
-assert_display 74785B6E00
+wait 10000
+assert_power off
+# release: the abort consumed the whole hold (D17), so nothing is emitted
 touch_up
-assert_display 74785B6E00
+assert_power off
+# a fresh tap wakes the shell to the latched status
+touch
+assert_power on
+assert_display 185B3F7C6E

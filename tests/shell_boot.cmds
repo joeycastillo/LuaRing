@@ -1,0 +1,5 @@
+# boot: the shell wakes showing READY, green dot, panel on (interim I4:
+# the default state -- nothing loaded, nothing ran)
+assert_display 185B3F7C6E
+assert_icons 0 1
+assert_power on

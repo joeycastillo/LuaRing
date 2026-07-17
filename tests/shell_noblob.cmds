@@ -1,0 +1,5 @@
+# nothing staged: long-press does nothing (READY state, interim I2)
+assert_display 185B3F7C6E
+touch 700
+assert_display 185B3F7C6E
+assert_icons 0 1

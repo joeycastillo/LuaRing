@@ -1,0 +1,10 @@
+# the wake window closes after SR08_SHELL_WAKE_MS; a tap re-opens it to
+# the latched status
+assert_power on
+wait 10000
+assert_power off
+touch
+assert_power on
+assert_display 185B3F7C6E
+wait 10000
+assert_power off

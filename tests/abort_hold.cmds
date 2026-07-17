@@ -1,10 +1,10 @@
-# 5s hold = supervisor abort (D17/Q3): guest restarts to TIME, display on
-# long-tap fires at 600ms (face turns display off); abort fires at 5000ms
+# 5s hold = supervisor abort (D17/Q3). With the shell as the guest the
+# abort is a harmless re-init: the ring stays awake, READY stays latched,
+# and the console keeps answering.
 touch_down
-wait 600
-assert_power off
-wait 4400
+wait 5000
 assert_power on
-assert_display 7777007777
+assert_display 185B3F7C6E
+clk
 touch_up
-assert_display 7777007777
+assert_display 185B3F7C6E
