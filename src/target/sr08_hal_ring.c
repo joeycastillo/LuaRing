@@ -285,7 +285,12 @@ bool sr08_poll_touch_event(sr08_touch_event_t *out)
     // a software debounce on top of the hardware one), the wkupct dropped
     // an edge; synthesize it and re-arm from the true level. Bounded: one
     // GPIO read per poll, one synthetic event per settled disagreement.
-    bool pin_down = !GPIO_GetPinStatus(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN);
+    // HIGH = touched. Bench-verified 2026-07-16 (icon diagnostic: the line
+    // idles LOW on its pulldown and is driven HIGH under a finger). The old
+    // "LOW = touched" note was an erratum inferred from ATC's code -- his
+    // callback ignores HIGH and acts on LOW, i.e. it acts on RELEASE, which
+    // is indistinguishable from acting on press at human speed.
+    bool pin_down = GPIO_GetPinStatus(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN);
     if (pin_down == phys_down) {
         mismatch_polls = 0;
         return false;
@@ -355,18 +360,18 @@ static void touch_edge_cb(void)
 void sr08_ring_touch_bootstrap(void)
 {
     wkupct_register_callback(touch_edge_cb);
-    if (!GPIO_GetPinStatus(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN))
+    if (GPIO_GetPinStatus(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN))
     {
-        // touched now -> wake me on release (HIGH)
+        // touched now (HIGH) -> wake me on release (falling)
         armed_release = true;
         wkupct_enable_irq(WKUPCT_PIN_SELECT(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN),
-                          WKUPCT_PIN_POLARITY(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN, WKUPCT_PIN_POLARITY_HIGH),
+                          WKUPCT_PIN_POLARITY(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN, WKUPCT_PIN_POLARITY_LOW),
                           1, TOUCH_DEBOUNCE_MS);
     } else {
-        // idle now -> wake me on touch (LOW)
+        // idle now (LOW, pulled down) -> wake me on touch (rising)
         armed_release = false;
         wkupct_enable_irq(WKUPCT_PIN_SELECT(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN),
-                          WKUPCT_PIN_POLARITY(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN, WKUPCT_PIN_POLARITY_LOW),
+                          WKUPCT_PIN_POLARITY(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN, WKUPCT_PIN_POLARITY_HIGH),
                           1, TOUCH_DEBOUNCE_MS);
     }
 }
