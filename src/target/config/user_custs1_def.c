@@ -46,6 +46,10 @@ static const uint8_t console_tx_uuid[ATT_UUID_128_LEN] = {
     0x9e, 0x44, 0xae, 0x19, 0xd7, 0x29, 0x0c, 0xb1,
     0xd4, 0x48, 0x15, 0xbc, 0x14, 0x02, 0xbb, 0x15};   // 15bb0214-...-19ae449e
 
+static const uint8_t bytecode_rx_uuid[ATT_UUID_128_LEN] = {
+    0xe2, 0xe3, 0xaf, 0x92, 0x31, 0xec, 0xe6, 0xa6,
+    0xa9, 0x4d, 0x2c, 0x2c, 0xfd, 0xe8, 0x72, 0x90};   // 9072e8fd-...-92afe3e2
+
 // (No 0x2800 constant: attm_svc_create_db_128 never reads the service row's
 // .uuid -- only .uuid_size and .value.)
 static const uint16_t att_decl_char = ATT_DECL_CHARACTERISTIC;     // 0x2803
@@ -111,6 +115,27 @@ const struct attm_desc_128 custs1_att_db[SR08_CONSOLE_IDX_NB] =
         .perm       = PERM(RD, ENABLE) | PERM(WR, ENABLE)
                     | PERM(WRITE_REQ, ENABLE),
         .max_length = sizeof(uint16_t),
+        .length     = 0,
+        .value      = NULL,
+    },
+
+    // BYTECODE_RX (Phase 5): compiled .rbc streams in, RBCP prologue then
+    // raw chunks; verdict notifies back on CONSOLE_TX. Same write shape
+    // as CONSOLE_RX (with/without response), RI so the DB stores nothing.
+    [SR08_CONSOLE_IDX_BC_CHAR] = {
+        .uuid       = (const uint8_t *)&att_decl_char,
+        .uuid_size  = ATT_UUID_16_LEN,
+        .perm       = PERM(RD, ENABLE),
+        .max_length = 0,
+        .length     = 0,
+        .value      = NULL,
+    },
+    [SR08_CONSOLE_IDX_BC_VAL] = {
+        .uuid       = bytecode_rx_uuid,
+        .uuid_size  = ATT_UUID_128_LEN,
+        .perm       = PERM(WR, ENABLE) | PERM(WRITE_REQ, ENABLE)
+                    | PERM(WRITE_COMMAND, ENABLE),
+        .max_length = PERM(RI, ENABLE) | SR08_BYTECODE_RX_MAX,
         .length     = 0,
         .value      = NULL,
     },

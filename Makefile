@@ -27,7 +27,21 @@ build/vm_test: $(VMTEST_SRCS) $(HDRS) Makefile
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(SANFLAGS) -o $@ $(VMTEST_SRCS)
 
-test: $(BIN) build/vm_test test-tools
+# The .cmds suites stage compiled scripts via the harness push_file verb;
+# compile the fixtures fresh (plain python3, stdlib-only compiler).
+LANG_PY  := $(wildcard tools/suota/sr08_suota/lang/*.py)
+RBC_OUT  := $(patsubst examples/%.lua,build/%.rbc,$(wildcard examples/*.lua)) \
+            $(patsubst tests/scripts/%.lua,build/tests/%.rbc,$(wildcard tests/scripts/*.lua))
+
+build/%.rbc: examples/%.lua $(LANG_PY) tools/rbc_compile.py
+	@mkdir -p build
+	python3 tools/rbc_compile.py $< $@
+
+build/tests/%.rbc: tests/scripts/%.lua $(LANG_PY) tools/rbc_compile.py
+	@mkdir -p build/tests
+	python3 tools/rbc_compile.py $< $@
+
+test: $(BIN) build/vm_test $(RBC_OUT) test-tools
 	@./build/vm_test
 	@fail=0; \
 	for t in tests/*.cmds; do \

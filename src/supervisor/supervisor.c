@@ -3,9 +3,11 @@
 #include "supervisor/clock.h"
 #include "supervisor/gesture.h"
 #include "supervisor/guest.h"
+#include "supervisor/loader.h"
 #include "supervisor/script_api_sup.h"
 #include "supervisor/supervisor.h"
 #include "supervisor/vm_guest.h"
+#include "vm/rbc.h"   // rbc_crc32 for supervisor_stage_blob
 
 // Guest scheduler (spec §4.1): the guest runs only on deadline or event.
 static uint32_t wake_at_ms;
@@ -96,6 +98,21 @@ void supervisor_set_guest(const guest_vtable_t *g)
 }
 
 bool supervisor_running(void) { return running; }
+
+bool supervisor_stage_blob(const uint8_t *blob, uint32_t len, const char **err)
+{
+    const uint8_t *staged;
+    size_t staged_len;
+
+    if (active_guest == &VM_GUEST)
+        supervisor_set_guest(&FACE_GUEST);
+    if (!loader_begin(len) || !loader_chunk(blob, len) ||
+        !loader_end(rbc_crc32(blob, len), &staged, &staged_len)) {
+        *err = "staging failed (size)";
+        return false;
+    }
+    return vm_guest_load(staged, staged_len, err);
+}
 
 uint32_t supervisor_ms_to_deadline(void)
 {

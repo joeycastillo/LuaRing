@@ -82,13 +82,10 @@ def _push_script(args, log) -> int:
         name = await c.open(args.device, timeout=args.timeout)
         log.debug("connected: %s", name)
         try:
-            for line in con.push_verbs(blob):
-                reply = await c.verb(line)
-                if reply.startswith("ERR"):
-                    log.error("%s -> %s",
-                              line if len(line) <= 40 else line[:37] + "...", reply)
-                    return 1
-            log.info("staged %d bytes on the ring", len(blob))
+            reply = await c.push_blob(blob)
+            log.info("push %d B -> %s", len(blob), reply)
+            if reply.startswith("ERR"):
+                return 1
             if args.run:
                 reply = await c.verb("run")
                 log.info("run -> %s", reply)

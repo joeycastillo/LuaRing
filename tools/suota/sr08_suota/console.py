@@ -25,6 +25,7 @@ class ConsoleError(Exception):
 SERVICE_UUID = "56a22a82-a48c-438f-8f96-b69a6ce14bf2"
 RX_UUID = "a2fa06ee-96ce-492d-af74-4537467d0d28"   # verb in: write / write-no-rsp
 TX_UUID = "15bb0214-bc15-48d4-b10c-29d719ae449e"   # reply out: notify
+BC_UUID = "9072e8fd-2c2c-4da9-a6e6-ec3192afe3e2"   # bytecode in: binary stream (Phase 5)
 
 RX_MAX = 120        # the RX characteristic's max_length (user_custs1_def.h)
 TOUCH_TAP_MS = 80   # a plain "touch" in .cmds: press this long
@@ -34,19 +35,20 @@ TOUCH_TAP_MS = 80   # a plain "touch" in .cmds: press this long
 SIM_ONLY_VERBS = {"set_battery_mv"}
 
 
-def push_verbs(blob: bytes) -> list[str]:
-    """The hex-push verb sequence that stages a compiled .rbc blob
-    (Phase 5 scaffolding, P5-4 — retired for a binary characteristic in
-    the phase's final task). Device side: proto.c's push begin/<hex>/end.
-    Every line fits RX_MAX ("push " + 96 hex chars = 101 bytes)."""
+def push_frames(blob: bytes, chunk: int) -> list[bytes]:
+    """The binary bytecode-push frame sequence (Phase 5, P5-4 final form).
+    Device side: user_proxr.c's BYTECODE_RX stream handler. Frame 0 is the
+    12-byte prologue "RBCP" + total u32 + crc u32 (LE); the rest is the
+    raw blob in `chunk`-byte writes. The ring notifies the verdict
+    ("OK push ready N" / "ERR push ...") on CONSOLE_TX when the declared
+    total arrives."""
+    import struct
     import zlib
 
-    lines = [f"push begin {len(blob)}"]
-    h = blob.hex().upper()
-    for i in range(0, len(h), 96):
-        lines.append(f"push {h[i:i + 96]}")
-    lines.append(f"push end {zlib.crc32(blob) & 0xFFFFFFFF}")
-    return lines
+    frames = [b"RBCP" + struct.pack("<II", len(blob), zlib.crc32(blob) & 0xFFFFFFFF)]
+    for i in range(0, len(blob), chunk):
+        frames.append(blob[i:i + chunk])
+    return frames
 
 
 class Reassembler:
@@ -72,6 +74,7 @@ def translate(line: str) -> tuple[str, object]:
     ("skip", None)      comment or blank
     ("sleep", ms)       wait verb: real elapsed time on real hardware
     ("touch", ms)       touch verb: touch_down, hold ms, touch_up
+    ("push_blob", path) push_file verb: stream the local .rbc over BYTECODE_RX
     ("reject", why)     cannot run on hardware (sim-only verb, oversize line)
     ("verb", line)      send as-is over CONSOLE_RX
     """
@@ -86,6 +89,8 @@ def translate(line: str) -> tuple[str, object]:
         return ("sleep", int(parts[1]))
     if verb == "touch":
         return ("touch", int(parts[1]) if len(parts) > 1 else TOUCH_TAP_MS)
+    if verb == "push_file":
+        return ("push_blob", parts[1])
     if verb in SIM_ONLY_VERBS:
         return ("reject", "sim-only verb")
     if len(stripped.encode()) > RX_MAX:
@@ -145,6 +150,22 @@ class Console:
         except asyncio.TimeoutError:
             raise ConsoleError(f"no reply to {line.split()[0]!r} within {timeout:.0f}s") from None
 
+    async def push_blob(self, blob: bytes, timeout: float = 20.0) -> str:
+        """Stream a compiled .rbc over the bytecode characteristic; return
+        the ring's verdict line ("OK push ready N" / "ERR push ...")."""
+        if self._client is None:
+            raise ConsoleError("console is not open")
+        mtu = getattr(self._client, "mtu_size", 23) or 23
+        frames = push_frames(blob, chunk=mtu - 3)
+        # prologue with response (orders the stream); chunks without
+        await self._client.write_gatt_char(BC_UUID, frames[0], response=True)
+        for frame in frames[1:]:
+            await self._client.write_gatt_char(BC_UUID, frame, response=False)
+        try:
+            return await asyncio.wait_for(self._lines.get(), timeout)
+        except asyncio.TimeoutError:
+            raise ConsoleError(f"no push verdict within {timeout:.0f}s") from None
+
     async def run_cmds(self, path: str, log) -> tuple[int, int]:
         """Run a .cmds file against the ring. Returns (verbs_ok, verbs_total).
 
@@ -160,6 +181,16 @@ class Console:
                     raise ConsoleError(f"{path}:{lineno}: {raw.strip()!r}: {detail}")
                 if kind == "sleep":
                     await asyncio.sleep(detail / 1000.0)
+                    continue
+                if kind == "push_blob":
+                    with open(detail, "rb") as bf:
+                        blob = bf.read()
+                    total += 1
+                    reply = await self.push_blob(blob)
+                    log.info("push_file %s (%d B) -> %s", detail, len(blob), reply)
+                    if reply.startswith("ERR"):
+                        return (ok, total)
+                    ok += 1
                     continue
                 if kind == "touch":
                     for step in (f"touch_down", None, "touch_up"):

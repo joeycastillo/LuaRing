@@ -33,3 +33,4 @@ bool loader_end(uint32_t crc, const uint8_t **blob, size_t *len)
     declared = 0;   // the push is complete; the bytes stay for the VM
     return true;
 }
+

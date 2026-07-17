@@ -1,30 +1,25 @@
-# push/run: a compiled blob over the console into the VM guest.
-# The three blobs are sr08-compile output, pasted as hex (P5-4
-# scaffolding; the binary characteristic replaces this path in H).
+# push_file/run: compiled blobs staged through the binary channel's
+# harness stand-in, run in the VM guest. Fixtures: tests/scripts/*.lua,
+# compiled to build/tests/ by make. On the bench, sr08 run translates
+# push_file to a real binary push over the bytecode characteristic.
 
-# --- power(1) show("HI") sleep(FOREVER) -> "HI" holds on screen ---
-push begin 46
-push 524243310100000001001200020069B75125010200484900FFFFFFFF0101520101020000520001020100520D0153
-push end 1279767075
+# --- show_hi: power(1) show("HI") sleep(FOREVER) -> "HI" holds ---
+push_file build/tests/show_hi.rbc
 run
 assert_display 3E24000000
 assert_icons 0 0
 assert_power on
 
-# --- local x = 1 // 0 -> trap: fault icon + ERR, held, console reports ---
-push begin 27
-push 5242433101000100020009000000A76E0907010101002311000053
-push end 2722357960
+# --- fault_div0 -> trap: fault icon + ERR, held, console reports ---
+push_file build/tests/fault_div0.rbc
 run
 assert_icons 1 0
 assert_display 5B18180000
 # the console still answers while the fault holds (invariant 3 posture)
 clk
 
-# --- power(1) then end -> clean exit: done icon, back to the face ---
-push begin 24
-push 5242433101000000010006000000A7C741CC010152010153
-push end 1278721171
+# --- clean_exit -> done icon, back to the face ---
+push_file build/tests/clean_exit.rbc
 run
 assert_icons 0 1
 # the face is the guest again: pin the clock, then read the TIME page.
@@ -35,9 +30,7 @@ set_time 2026 1 1 0 0 0
 assert_display 7777007777
 
 # --- a fresh run clears the icons ---
-push begin 46
-push 524243310100000001001200020069B75125010200484900FFFFFFFF0101520101020000520001020100520D0153
-push end 1279767075
+push_file build/tests/show_hi.rbc
 run
 assert_icons 0 0
 assert_display 3E24000000
