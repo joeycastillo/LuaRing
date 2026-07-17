@@ -65,7 +65,9 @@ static const struct app_bass_cb user_app_bass_cb = {
 
 #if (BLE_PROX_REPORTER)
 static const struct app_proxr_cb user_app_proxr_cb = {
-    .on_proxr_alert_ind      = default_proxr_alert_ind_handler,
+    // The "alert LED" was display line P1_0; the ring has no alert LED.
+    // CALLBACK_ARGS_1 null-guards (app_callback.h:250). Neutered Phase 1b.
+    .on_proxr_alert_ind      = NULL,
 };
 #endif // BLE_PROX_REPORTER
 

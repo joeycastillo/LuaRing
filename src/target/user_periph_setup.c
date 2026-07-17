@@ -40,22 +40,11 @@ void GPIO_reservations(void)
     RESERVE_GPIO(DESCRIPTIVE_NAME, GPIO_PORT_0, GPIO_PIN_1, PID_GPIO);
 */
     // Push Button
-    RESERVE_GPIO(SPI_DI, GPIO_LEDC_PORT, GPIO_LEDC_PIN, PID_GPIO);
     RESERVE_GPIO(PUSH_BUTTON, GPIO_BUTTON_PORT, GPIO_BUTTON_PIN, PID_GPIO);
 
 #if defined (__DA14531__) && (defined (CFG_APP_GOTO_HIBERNATION) || defined (CFG_APP_GOTO_STATEFUL_HIBERNATION))
     // Wake up from hibernation pin
     RESERVE_GPIO(HIB_WAKE_UP, HIB_WAKE_UP_PORT, HIB_WAKE_UP_PIN, PID_GPIO);
-#endif
-
-#if BLE_PROX_REPORTER
-    // Alert LED
-    RESERVE_GPIO(GREEN_LED, GPIO_ALERT_LED_PORT, GPIO_ALERT_LED_PIN, PID_GPIO);
-#endif
-
-#if (BLE_BATT_SERVER && USE_BAT_LEVEL_ALERT)
-    // Battery alert LED
-    RESERVE_GPIO(RED_LED, GPIO_BAT_LED_PORT, GPIO_BAT_LED_PIN, PID_GPIO);
 #endif
 
 #if defined (CFG_PRINTF_UART2)
@@ -76,18 +65,7 @@ void GPIO_reservations(void)
 
 void set_pad_functions(void)
 {
-    GPIO_ConfigurePin(GPIO_LEDC_PORT, GPIO_LEDC_PIN, OUTPUT, PID_GPIO, false);
     GPIO_ConfigurePin(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN, INPUT_PULLDOWN, PID_GPIO, false);
-
-#if (BLE_PROX_REPORTER)
-    // Alert LED
-    GPIO_ConfigurePin(GPIO_ALERT_LED_PORT, GPIO_ALERT_LED_PIN, OUTPUT, PID_GPIO, false);
-#endif
-
-#if (BLE_BATT_SERVER && USE_BAT_LEVEL_ALERT)
-    // Battery alert LED
-    GPIO_ConfigurePin(GPIO_BAT_LED_PORT, GPIO_BAT_LED_PIN, OUTPUT, PID_GPIO, false);
-#endif
 
 #if defined (CFG_PRINTF_UART2)
     // UART2 Tx pin
@@ -164,7 +142,6 @@ void periph_init(void)
     set_pad_functions();
 
 #if (BLE_PROX_REPORTER)
-    app_proxr_port_reinit(GPIO_ALERT_LED_PORT, GPIO_ALERT_LED_PIN);
     app_button_enable();
 #endif
 
