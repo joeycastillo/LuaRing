@@ -2,6 +2,7 @@
 #include "hal/sr08_hal.h"
 #include "supervisor/clock.h"
 #include "supervisor/gesture.h"
+#include "supervisor/guest.h"
 #include "supervisor/script_api_sup.h"
 #include "supervisor/supervisor.h"
 
@@ -9,6 +10,13 @@
 static uint32_t wake_at_ms;
 static bool     wake_event_only;
 static bool     running;   // stop/start verbs (D17's BLE half, 3b)
+
+// The guest selector (Phase 5): the face is the boot default; `run`
+// swaps in the VM. The scheduler below only ever sees the vtable.
+const guest_vtable_t FACE_GUEST = { guest_init, guest_step };
+static const guest_vtable_t *active_guest = &FACE_GUEST;
+
+const guest_vtable_t *supervisor_active_guest(void) { return active_guest; }
 
 static void schedule(uint32_t r)
 {
@@ -33,8 +41,8 @@ void supervisor_init(void)
     gesture_init();
     clock_init();
     sapi_init();
-    guest_init();
-    schedule(guest_step());
+    active_guest->init();
+    schedule(active_guest->step());
 }
 
 void supervisor_stop(void)
@@ -51,8 +59,18 @@ void supervisor_start(void)
     gesture_init();
     sapi_drain_gestures();
     sr08_display_power(true);
-    guest_init();
-    schedule(guest_step());
+    active_guest->init();
+    schedule(active_guest->step());
+}
+
+void supervisor_set_guest(const guest_vtable_t *g)
+{
+    active_guest = g;
+    if (running) {
+        sapi_drain_gestures();   // the new guest starts with clean input
+        active_guest->init();
+        schedule(active_guest->step());
+    }
 }
 
 bool supervisor_running(void) { return running; }
@@ -83,8 +101,8 @@ void supervisor_step(void)
         // D17 abort: fresh guest, display on, staged input discarded.
         sapi_drain_gestures();
         sr08_display_power(true);
-        guest_init();
-        schedule(guest_step());
+        active_guest->init();
+        schedule(active_guest->step());
         return;
     }
 
@@ -94,5 +112,5 @@ void supervisor_step(void)
     sapi_tick();
 
     if (sapi_take_event() || deadline_due())
-        schedule(guest_step());
+        schedule(active_guest->step());
 }
