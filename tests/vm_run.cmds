@@ -27,7 +27,11 @@ push 5242433101000000010006000000A7C741CC010152010153
 push end 1278721171
 run
 assert_icons 0 1
-# the face is the guest again: boot clock renders "00 00"
+# the face is the guest again: pin the clock, then read the TIME page.
+# (On hardware the clock persists across runs — bench 2026-07-17: this
+# assert once assumed the boot default and met "09 32" instead. Never
+# assume the device clock; set it.)
+set_time 2026 1 1 0 0 0
 assert_display 7777007777
 
 # --- a fresh run clears the icons ---
