@@ -4,7 +4,7 @@
 #include "supervisor/gesture.h"
 #include "supervisor/tuning.h"
 
-typedef enum { G_IDLE, G_HELD, G_FIRED } g_state_t;
+typedef enum { G_IDLE, G_HELD, G_FIRED, G_ABORTED } g_state_t;
 
 #define GESTURE_QUEUE_CAP 4u
 
@@ -52,10 +52,13 @@ void gesture_step(uint32_t now_ms)
 
     // D17: the supervisor-reserved abort. Counted here, before forwarding -
     // the script never observes this hold (parent spec D18 note).
-    if (g.state != G_IDLE &&
+    // ONE abort per hold: G_ABORTED is excluded from this clause, else a
+    // hold (or a stuck-low pad line) re-fires the abort every step and
+    // guest_init pins the display on TIME forever (bench 2026-07-16).
+    if ((g.state == G_HELD || g.state == G_FIRED) &&
         (uint32_t)(now_ms - g.down_at) >= SR08_ABORT_HOLD_MS) {
         g.abort_pending = true;
-        g.state = G_FIRED;   // the eventual release emits nothing
+        g.state = G_ABORTED;   // the eventual release emits nothing
     }
 }
 
