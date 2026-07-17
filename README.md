@@ -70,6 +70,17 @@ uv run --project tools/suota sr08 console                             # interact
 uv run --project tools/suota sr08 run tests/hw/face_smoke.cmds        # scripted checks w/ display asserts
 ```
 
+**Run real Lua on the ring** (scripts are RAM-resident and volatile: any reboot is a clean slate back to the built-in face; a faulting script lights the red icon and shows `ERR`, a clean exit lights the green icon and hands the ring back):
+
+```sh
+uv run --project tools/suota sr08 compile examples/face.lua --disasm    # .lua -> .rbc bytecode, disassembled
+uv run --project tools/suota sr08 push examples/face.lua --run          # compile, stage over BLE, run in the VM
+uv run --project tools/suota sr08 run tests/hw/script_face_smoke.cmds   # the scripted face, display bytes checked
+uv run --project tools/suota sr08 push examples/marquee.lua --run       # "HELLO RING" scrolls across the ring
+```
+
+All of these take `--device <name>` if more than one ring is in range, and `alias sr08='uv run --project tools/suota sr08'` shortens the incantation for a bench session.
+
 **Practical safety, learned the hard way:**
 
 - The ring is recoverable **as long as it advertises** — dual-bank SUOTA means a bad flash falls back. Never pass `--ignore-crc-error` after a transfer with missing block ACKs; a corrupt bank plus a reboot is how rings land in factory test mode.
