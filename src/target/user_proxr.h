@@ -185,7 +185,6 @@ void app_button_enable(void);
  ****************************************************************************************
  */
 void user_app_on_init(void);
-void user_app_on_set_dev_config_complete(void);
 void app_advertise_complete(const uint8_t status);
 
 #if (BLE_SUOTA_RECEIVER)

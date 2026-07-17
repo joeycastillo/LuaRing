@@ -78,8 +78,6 @@
 /****************************************************************************************/
 /* Button configuration                                                                 */
 /****************************************************************************************/
-#define GPIO_LEDC_PORT        GPIO_PORT_1
-#define GPIO_LEDC_PIN         GPIO_PIN_0
 #define GPIO_BUTTON_PORT        GPIO_PORT_1
 #define GPIO_BUTTON_PIN         GPIO_PIN_5
 
@@ -88,10 +86,16 @@
 /****************************************************************************************/
 #define USE_BAT_LEVEL_ALERT         0
 
-#define GPIO_ALERT_LED_PORT     GPIO_PORT_1
-#define GPIO_ALERT_LED_PIN      GPIO_PIN_0
-#define GPIO_BAT_LED_PORT       GPIO_PORT_1
-#define GPIO_BAT_LED_PIN        GPIO_PIN_2
+// NOT real LEDs -- the SR08 has none. The SDK hard-requires these macro
+// names at compile time (app_proxr.c:70, app_bass.c:150); they used to
+// alias display matrix lines P1_0/P1_2, which the proxr alert path would
+// blink. Every app-side use is gone (Phase 1b) and the alert callback is
+// NULL; the names are parked on P0_4 -- the UART TX test pad, sealed
+// inside the case -- so even an unenumerated SDK write drives nothing.
+#define GPIO_ALERT_LED_PORT     GPIO_PORT_0
+#define GPIO_ALERT_LED_PIN      GPIO_PIN_4
+#define GPIO_BAT_LED_PORT       GPIO_PORT_0
+#define GPIO_BAT_LED_PIN        GPIO_PIN_4
 
 /***************************************************************************************/
 /* Production debug output configuration                                               */

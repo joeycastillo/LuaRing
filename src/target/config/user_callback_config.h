@@ -65,7 +65,9 @@ static const struct app_bass_cb user_app_bass_cb = {
 
 #if (BLE_PROX_REPORTER)
 static const struct app_proxr_cb user_app_proxr_cb = {
-    .on_proxr_alert_ind      = default_proxr_alert_ind_handler,
+    // The "alert LED" was display line P1_0; the ring has no alert LED.
+    // CALLBACK_ARGS_1 null-guards (app_callback.h:250). Neutered Phase 1b.
+    .on_proxr_alert_ind      = NULL,
 };
 #endif // BLE_PROX_REPORTER
 
@@ -80,7 +82,7 @@ static const struct app_callbacks user_app_callbacks = {
     .app_on_disconnect                  = user_app_on_disconnect,
     .app_on_update_params_rejected      = NULL,
     .app_on_update_params_complete      = NULL,
-    .app_on_set_dev_config_complete     = user_app_on_set_dev_config_complete,
+    .app_on_set_dev_config_complete     = default_app_on_set_dev_config_complete,
     .app_on_adv_nonconn_complete        = NULL,
     .app_on_adv_undirect_complete       = app_advertise_complete,
     .app_on_adv_direct_complete         = NULL,
