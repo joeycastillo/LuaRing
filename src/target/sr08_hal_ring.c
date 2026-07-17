@@ -67,7 +67,7 @@ static volatile uint8_t led_buffer[6];   // what the ISR scans out
 static uint8_t          staged[6];       // written by the contract, latched per sweep
 static volatile bool    stage_dirty;
 static uint8_t          shadow_seg[5];   // contract read-back: truth as last written
-static bool             shadow_heart, shadow_shoes;
+static bool             shadow_fault, shadow_done;
 static volatile uint8_t current_line;
 static volatile bool    display_on;      // the panel is scanning right now
 static bool             want_on;         // the script's/supervisor's intent
@@ -133,11 +133,11 @@ void sr08_display_write(const uint8_t seg[5])
     stage_dirty = true;
 }
 
-void sr08_icons_write(bool heart, bool shoes)
+void sr08_icons_write(bool fault, bool done)
 {
-    shadow_heart = heart;
-    shadow_shoes = shoes;
-    staged[5] = (uint8_t)((heart ? 0x10u : 0u) | (shoes ? 0x40u : 0u));  // Phase 0 bit-walk
+    shadow_fault = fault;
+    shadow_done = done;
+    staged[5] = (uint8_t)((fault ? 0x10u : 0u) | (done ? 0x40u : 0u));  // Phase 0 bit-walk
     stage_dirty = true;
 }
 
@@ -149,10 +149,10 @@ void sr08_display_power(bool on)
 
 void sr08_display_read(uint8_t out_seg[5]) { memcpy(out_seg, shadow_seg, 5); }
 
-void sr08_icons_read(bool *out_heart, bool *out_shoes)
+void sr08_icons_read(bool *out_fault, bool *out_done)
 {
-    *out_heart = shadow_heart;
-    *out_shoes = shadow_shoes;
+    *out_fault = shadow_fault;
+    *out_done = shadow_done;
 }
 
 bool sr08_power_read(void) { return display_on; }   // actual, not intent (OTA lock)
@@ -451,7 +451,7 @@ void sr08_hal_init(void)
     memset((void *)led_buffer, 0, sizeof led_buffer);
     memset(staged, 0, sizeof staged);
     memset(shadow_seg, 0, sizeof shadow_seg);
-    shadow_heart = shadow_shoes = false;
+    shadow_fault = shadow_done = false;
     stage_dirty = false;
     current_line = 0;
     display_on = want_on = ota_locked = false;

@@ -14,15 +14,18 @@ void sr08_hal_init(void);
 void sr08_display_write(const uint8_t seg[5]);
 void sr08_display_power(bool on);   // gates the whole panel, icons included
 
-// -- Icons: the two indicator LEDs, semantically. --------------
-// Bit positions are sr08_hal_ring.c's secret (Phase 0 bit-walk).
-void sr08_icons_write(bool heart, bool shoes);
+// -- Icons: the supervisor's status channel (D5). --------------
+// Scripts have no icon access, so a lit icon is unambiguously
+// supervisor speech: fault = "I caught your script", done = "it
+// finished cleanly". Physically the heart/shoes LEDs; bit
+// positions are sr08_hal_ring.c's secret (Phase 0 bit-walk).
+void sr08_icons_write(bool fault, bool done);
 
 // -- Read-back: the truth as last written. ---------------------
 // Both backends store this anyway (sim struct, ring scan buffer);
 // assert_display on a live ring must read the device's truth.
 void sr08_display_read(uint8_t out_seg[5]);
-void sr08_icons_read(bool *out_heart, bool *out_shoes);
+void sr08_icons_read(bool *out_fault, bool *out_done);
 bool sr08_power_read(void);
 
 // -- Touch: edges only, poll-and-clear. Meaning is made above. -
