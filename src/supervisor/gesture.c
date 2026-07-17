@@ -13,6 +13,7 @@ static struct {
     uint32_t       down_at;
     sr08_gesture_t queue[GESTURE_QUEUE_CAP];
     unsigned       q_head, q_len;
+    bool           abort_pending;
 } g;
 
 static void emit(sr08_gesture_t ge)
@@ -48,6 +49,21 @@ void gesture_step(uint32_t now_ms)
         emit(SR08_GESTURE_LONG_TAP);   // fires at threshold, while held
         g.state = G_FIRED;
     }
+
+    // D17: the supervisor-reserved abort. Counted here, before forwarding -
+    // the script never observes this hold (parent spec D18 note).
+    if (g.state != G_IDLE &&
+        (uint32_t)(now_ms - g.down_at) >= SR08_ABORT_HOLD_MS) {
+        g.abort_pending = true;
+        g.state = G_FIRED;   // the eventual release emits nothing
+    }
+}
+
+bool gesture_abort_pending(void)
+{
+    bool a = g.abort_pending;
+    g.abort_pending = false;
+    return a;
 }
 
 bool gesture_poll(sr08_gesture_t *out)

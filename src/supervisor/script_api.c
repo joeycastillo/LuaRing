@@ -138,6 +138,8 @@ bool sapi_push_text(const char *s)
     return true;
 }
 
+void sapi_drain_gestures(void) { sa.gq_len = 0; }
+
 void sapi_raise_event(void) { sa.event = true; }
 
 bool sapi_take_event(void)

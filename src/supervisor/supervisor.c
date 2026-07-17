@@ -42,6 +42,15 @@ void supervisor_step(void)
     while (sr08_poll_touch_event(&e)) gesture_feed(&e);
     gesture_step(sr08_now_ms());
 
+    if (gesture_abort_pending()) {
+        // D17 abort: fresh guest, display on, staged input discarded.
+        sapi_drain_gestures();
+        sr08_display_power(true);
+        guest_init();
+        schedule(guest_step());
+        return;
+    }
+
     sr08_gesture_t g;
     while (gesture_poll(&g)) sapi_forward_gesture(g);
 
