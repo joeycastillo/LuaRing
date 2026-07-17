@@ -1,0 +1,34 @@
+# face_smoke.cmds -- the watch face driven end-to-end over the GATT console
+# (Task 9: `sr08 run tests/hw/face_smoke.cmds`). Device verbs only; wait and
+# touch are translated by the runner (real elapsed time, injected touches).
+# Display bytes are the EMULATOR's output for the same sequence -- this file
+# passing on hardware IS the parity acceptance (3b spec section 6).
+#
+# NOT part of `make test`: tests/hw/ is for the bench runner, not the sim
+# (stop/start normalizes unknown hardware state, which the sim doesn't need).
+
+# fresh guest, display on, TIME page (idempotent from any state)
+stop
+start
+assert_power on
+
+# TIME: 09:30 renders 0,9,colon-off,3,0
+set_time 2026 7 17 9 30 0
+assert_display 776F006D77
+
+# tap -> DATE: 07 17
+touch
+wait 300
+assert_display 7725002425
+
+# tap -> BATT (real millivolts: value varies, page presence checked by the
+# next tap landing on TEXT), tap -> TEXT: Sr08
+touch
+wait 300
+touch
+wait 300
+assert_display 6B18777F00
+
+# the north star, byte-verified
+text JOEY
+assert_display 64785B6E00

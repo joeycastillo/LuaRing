@@ -14,6 +14,7 @@ import os
 from bleak.exc import BleakError
 
 from . import image, transport
+from .console import ConsoleError
 
 LOG_DIR = os.path.join("docs", "bench-logs")
 
@@ -96,6 +97,69 @@ def cmd_push(args, log) -> int:
     return 0
 
 
+def cmd_verb(args, log) -> int:
+    from . import console as con
+
+    async def go():
+        c = con.Console()
+        name = await c.open(args.device, timeout=args.timeout)
+        log.debug("connected: %s", name)
+        try:
+            reply = await c.verb(args.line)
+        finally:
+            await c.close()
+        log.info("%s", reply)
+        return 0 if reply.startswith("OK") else 1
+
+    return asyncio.run(go())
+
+
+def cmd_console(args, log) -> int:
+    from . import console as con
+
+    async def go():
+        c = con.Console()
+        name = await c.open(args.device, timeout=args.timeout)
+        log.info("connected: %s -- one verb per line; quit/EOF exits", name)
+        try:
+            while True:
+                try:
+                    line = await asyncio.to_thread(input, "> ")
+                except EOFError:
+                    break
+                line = line.strip()
+                if not line:
+                    continue
+                if line in ("quit", "exit"):
+                    break
+                log.info("%s", await c.verb(line))
+        finally:
+            await c.close()
+        return 0
+
+    return asyncio.run(go())
+
+
+def cmd_run(args, log) -> int:
+    from . import console as con
+
+    async def go():
+        c = con.Console()
+        name = await c.open(args.device, timeout=args.timeout)
+        log.debug("connected: %s", name)
+        try:
+            ok, total = await c.run_cmds(args.file, log)
+        finally:
+            await c.close()
+        if total and ok == total:
+            log.info("PASS %s (%d verbs)", args.file, total)
+            return 0
+        log.error("FAIL %s (%d/%d verbs ok)", args.file, ok, total)
+        return 1
+
+    return asyncio.run(go())
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="sr08", description="SR08 ring SUOTA CLI")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -125,6 +189,20 @@ def main(argv=None) -> int:
     pp.add_argument("--force", action="store_true", help="flash despite image-validation failures (never skips confirmation)")
     pp.add_argument("--yes", action="store_true", help="skip the confirmation prompt (never skips validation)")
 
+    vp = sub.add_parser("verb", help="send one device verb over the console service")
+    vp.add_argument("line", help='the verb line, e.g. "display" or "text JOEY"')
+    vp.add_argument("--device", help="device name substring or UUID (default: the single SR08 in range)")
+    vp.add_argument("--timeout", type=float, default=30.0, help="scan timeout in seconds (default 30; sparse advertising)")
+
+    cp = sub.add_parser("console", help="interactive verb REPL over the console service")
+    cp.add_argument("--device", help="device name substring or UUID (default: the single SR08 in range)")
+    cp.add_argument("--timeout", type=float, default=30.0, help="scan timeout in seconds (default 30)")
+
+    rp = sub.add_parser("run", help="run a .cmds file against the ring (wait/touch translated, sim verbs rejected)")
+    rp.add_argument("file", help="the .cmds file")
+    rp.add_argument("--device", help="device name substring or UUID (default: the single SR08 in range)")
+    rp.add_argument("--timeout", type=float, default=30.0, help="scan timeout in seconds (default 30)")
+
     args = ap.parse_args(argv)
     if args.command == "push":
         if not 1 <= args.block_size <= 240:
@@ -133,12 +211,14 @@ def main(argv=None) -> int:
             ap.error("--chunk-delay-ms and --retries must be >= 0")
 
     log = setup_logging(args.command)
-    handler = {"scan": cmd_scan, "info": cmd_info, "push": cmd_push}[args.command]
+    handler = {"scan": cmd_scan, "info": cmd_info, "push": cmd_push,
+               "verb": cmd_verb, "console": cmd_console, "run": cmd_run}[args.command]
     try:
         return handler(args, log)
     except KeyboardInterrupt:
         log.error("interrupted by user")
         return 130
-    except (image.ImageError, transport.DeviceError, transport.PushError, BleakError) as e:
+    except (image.ImageError, transport.DeviceError, transport.PushError,
+            ConsoleError, BleakError) as e:
         log.error("%s", e)
         return 1
