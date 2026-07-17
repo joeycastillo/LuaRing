@@ -85,6 +85,33 @@ void script_get_text(char *buf, size_t cap)
     buf[cap - 1u] = '\0';
 }
 
+// S7: the one bus policy — on a bus error (not a NACK), recover once
+// and retry once; still failing, the caller gets the failure value.
+static sr08_i2c_status_t bus_xfer(uint8_t addr, const uint8_t *w, uint8_t wlen,
+                                  uint8_t *r, uint8_t rlen)
+{
+    sr08_i2c_status_t st = sr08_i2c_xfer(addr, w, wlen, r, rlen);
+    if (st == SR08_I2C_ERR) {
+        (void)sr08_i2c_recover();
+        st = sr08_i2c_xfer(addr, w, wlen, r, rlen);
+    }
+    return st;
+}
+
+int32_t script_i2c_read(uint8_t addr, uint8_t reg)
+{
+    uint8_t v;
+    return (bus_xfer(addr, &reg, 1, &v, 1) == SR08_I2C_OK) ? (int32_t)v : -1;
+}
+
+bool script_i2c_write(uint8_t addr, uint8_t reg, uint8_t val)
+{
+    uint8_t buf[2] = { reg, val };
+    return bus_xfer(addr, buf, 2, NULL, 0) == SR08_I2C_OK;
+}
+
+bool script_p30(void) { return sr08_p30_read(); }
+
 // -- supervisor-side hooks -------------------------------------
 
 void sapi_init(void)
@@ -147,6 +174,18 @@ bool sapi_take_event(void)
     bool e = sa.event;
     sa.event = false;
     return e;
+}
+
+// S6: blind rest for both known devices — no readback, no state, NACKs
+// ignored. Values: SC7A20 CTRL_REG1 <- 0x00 (power-down); HRS3300
+// ENABLE 0x01 <- 0x00 (HEN off; spec §9.2 tracks whether the LED driver
+// needs a companion write — pin against the datasheet at ring bring-up).
+void sapi_i2c_quiesce(void)
+{
+    uint8_t accel[2] = { 0x20, 0x00 };
+    uint8_t ppg[2]   = { 0x01, 0x00 };
+    (void)bus_xfer(0x18, accel, 2, NULL, 0);
+    (void)bus_xfer(0x44, ppg, 2, NULL, 0);
 }
 
 // Bounded busy-poll: fine on the sim, which completes on the first poll.

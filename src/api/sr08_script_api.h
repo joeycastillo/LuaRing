@@ -1,4 +1,4 @@
-// sr08_script_api.h — guest <-> supervisor. v1 (Phase 3a).
+// sr08_script_api.h — guest <-> supervisor. v2 (i2c arc; v1 Phase 3a).
 // The guest's entire world. Self-contained by design: no HAL types,
 // no supervisor internals. This is what the Phase-5 compiler targets.
 #ifndef SR08_SCRIPT_API_H
@@ -37,5 +37,13 @@ bool script_poll_gesture(script_gesture_t *out);   // poll-and-clear
 // -- Pushed text ----------------------------------------------
 bool script_text_updated(void);              // poll-and-clear
 void script_get_text(char *buf, size_t cap); // latest push; "" if none
+
+// -- I2C: the raw bus, mediated (spec S1-S4). Bus conditions are ------
+// values, never traps: -1/false covers NACK, timeout, and unrecovered
+// bus errors alike. Argument ranges are enforced BELOW this contract
+// (the VM traps out-of-range args before these are called).
+int32_t script_i2c_read(uint8_t addr, uint8_t reg);              // 0..255, or -1
+bool    script_i2c_write(uint8_t addr, uint8_t reg, uint8_t val);
+bool    script_p30(void);   // raw P3_0 level (idle-low per hardware-ref §8)
 
 #endif
