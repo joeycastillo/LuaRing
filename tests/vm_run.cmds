@@ -10,11 +10,11 @@ assert_display 3A10000000
 assert_icons 0 0
 assert_power on
 
-# --- fault_div0 -> trap: fault icon + ERR, held, console reports ---
+# --- fault_div0 -> trap: fault icon + its name, held, console reports ---
 push_file build/tests/fault_div0.rbc
 run
 assert_icons 1 0
-assert_display 5B18180000
+assert_display 7C10767700
 # the console still answers while the fault holds (invariant 3 posture)
 clk
 
