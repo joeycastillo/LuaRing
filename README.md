@@ -31,6 +31,53 @@ The Firmware folder is here: "Firmware_src\projects\target_apps\ble_examples\pro
 After compiling a custom tool is used to create an OTA Enabled firmware file called "output.bin"
 ```
 
+## What you can do with this
+
+A sealed AliExpress smart ring becomes a wearable you can reprogram and interrogate entirely over the air:
+
+- **A watch face on the ring** — time, date, battery voltage, and a text page you push over Bluetooth. Touch cycles pages; a long press turns the display off; a 5-second hold restarts the face from anywhere.
+- **Drive the ring from your Mac** — one command per action: read the display's exact bytes, set the clock, push text, stop and restart the running face, clear the safety breaker.
+- **Script it** — the same command files the desktop emulator runs on stdin execute against the physical ring over BLE, and the display output is byte-identical between the two (that's a test that runs, not a slogan).
+- **Iterate without fear** — the firmware brings the radio up before anything else, a boot-loop breaker demotes crashing code to a plain flashable ring after three watchdog resets (and heals itself after a quiet minute), and every update travels over the air. The unrecoverable failure mode is designed out, not avoided by care.
+
+## How do you use this
+
+Prerequisites: a Mac with Bluetooth, the [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) 13.3 (`arm-none-eabi-gcc`), [uv](https://docs.astral.sh/uv/), and GNU make. For flashing: the ring on its charger near the Mac, and your phone's Bluetooth off (Settings, not Control Center) so it can't grab the ring.
+
+**Desktop emulator — no hardware needed:**
+
+```sh
+make            # build the emulator
+make test       # the full suite (emulator pipes + tools)
+./build/sr08emu # interactive: try  display · text HELLO · set_time 2026 7 17 12 0 0 · touch
+```
+
+**Build and flash the firmware:**
+
+```sh
+make target                            # cross-build, size-gated (fails the build if it won't fit)
+make scan                              # find the ring (scans can take ~30 s; it advertises sparsely)
+make flash FLASH_YES=1 RING=ATC_SR08   # build, pack, push over SUOTA, reboot
+```
+
+**Talk to the running ring** (the same verbs the emulator answers):
+
+```sh
+uv run --project tools/suota sr08 verb display                        # the display, byte for byte
+uv run --project tools/suota sr08 verb "text JOEY"                    # your name on a ring
+uv run --project tools/suota sr08 verb "set_time 2026 7 17 21 30 0"
+uv run --project tools/suota sr08 console                             # interactive REPL
+uv run --project tools/suota sr08 run tests/hw/face_smoke.cmds        # scripted checks w/ display asserts
+```
+
+**Practical safety, learned the hard way:**
+
+- The ring is recoverable **as long as it advertises** — dual-bank SUOTA means a bad flash falls back. Never pass `--ignore-crc-error` after a transfer with missing block ACKs; a corrupt bank plus a reboot is how rings land in factory test mode.
+- If the ring ever shows a segment-by-segment "burn-in" pattern (factory test mode): leave it charging until the display goes dark, then push a known-good image — it will complete and boot.
+- The flasher locksteps on the receiver's per-block ACKs, logs every block to a timestamped file, and refuses to reboot onto an image the receiver flagged as suspect. `uv run --project tools/suota sr08 push --help` lists the diagnostic knobs.
+- Fallback flasher: the Renesas SUOTA app (iOS, or [Android](https://play.google.com/store/apps/details?id=com.dialog.suota&hl=en)) with the settings in `OTA_Settings_for_apk.jpg` — its final "CRC error" on an otherwise-complete transfer is cosmetic.
+- `Stock_V160.bin` is the original factory firmware — the recovery image. Keep it.
+
 ## Roadmap
 
 The ring is a DA14585: an ARM Cortex-M0 with about 80 KB of usable RAM, a 7-segment LED display bit-banged from 13 GPIOs, a touch pad, 1 MB of SPI flash, and a 16 mAh battery.
@@ -43,21 +90,4 @@ The premise:
 - **User scripts** as guests on top of it, compiled to bytecode for a VM (not actual ARM assembly) and pushed over Bluetooth. A bad script can terminate with a runtime error, but it won't take the ring down with it.
 - A **desktop emulator**, so most of the work happens somewhere that has a debugger, and only finished code meets hardware.
 
-First milestone, the big TODO: a watch face showing the time, the date, the battery and an arbitrary string.
-
-**Status: design stage. No new code yet.**
-
-## Flashing
-
-Firmware goes to the ring over the air (SUOTA) — a sealed ring has no wired path in. This repo ships its own command-line flasher, the `sr08` CLI in `tools/suota/` (Python + [bleak](https://github.com/hbldh/bleak), managed by [uv](https://docs.astral.sh/uv/)):
-
-```sh
-make flash    # build the target firmware, pack it, push it to the ring
-make scan     # find the ring (and anything else advertising nearby)
-```
-
-The CLI paces itself against the receiver — the stock firmware acknowledges every 240-byte block, and the flasher locksteps on those ACKs — logs every block and status notification to a timestamped file, and refuses to reboot the ring onto an image the receiver flagged as suspect. `uv run --project tools/suota sr08 push --help` lists the diagnostic knobs (pacing, block size, retries, bank selection).
-
-Fallback: the Renesas SUOTA app (iOS, or [Android](https://play.google.com/store/apps/details?id=com.dialog.suota&hl=en)) with the settings shown in `OTA_Settings_for_apk.jpg` — its final "CRC error" on an otherwise-complete transfer is cosmetic. Keep the phone next to the ring for the whole transfer.
-
-`Stock_V160.bin` is the original factory firmware — the recovery image.
+**Status: the supervisor, the watch face, and the BLE console are real and running on hardware.** The first milestone — time, date, battery, and an arbitrary string on the ring, with display output byte-identical to the emulator — landed 2026-07-17. Current work: the script VM.
