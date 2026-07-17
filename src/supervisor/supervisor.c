@@ -122,7 +122,12 @@ void supervisor_step(void)
     if (gesture_abort_pending()) {
         // D17 abort: the supervisor takes the ring back — a fresh face,
         // or, if a pushed script holds the ring, the face again (the one
-        // human input always escapes the guest; invariant 3).
+        // human input always escapes the guest; invariant 3). "Staged
+        // input discarded" includes the recognizer's own pending gesture:
+        // a long wait can emit LONG_TAP and the abort in the same step,
+        // and the tap must not leak into the fresh guest.
+        sr08_gesture_t pending;
+        while (gesture_poll(&pending)) {}
         sapi_drain_gestures();
         sr08_display_power(true);
         if (active_guest != &FACE_GUEST) {

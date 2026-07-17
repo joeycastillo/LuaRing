@@ -1,0 +1,30 @@
+# D7 demonstrated: a marquee with NO sleep spins forever, burning its
+# op budget -- and the console keeps answering between slices, because
+# the budget returns control to the supervisor no matter what the
+# guest does. The radio is never starved.
+push begin 94
+push 524243310100030003003C0001003D5C4F54010D0048454C4C4F2052494E47202020020000110000100000520E011101
+push 000100110200010152010104413B001000001002000105520F035200011002000101201001002411020040190053
+push end 1404491477
+run
+# the guest is spinning (every verb line pumps one more slice first)
+status
+clk
+display
+assert_power on
+# it keeps spinning; the console keeps answering
+wait 400
+clk
+wait 400
+clk
+# invariant 3: the 5 s abort hold takes the ring back from ANY guest --
+# still held, the face is back, powered, on TIME (like abort_once)
+touch_down
+wait 5000
+assert_display 7777007777
+assert_power on
+status
+# release: the hold reads as a long-tap to the restored face (off), the
+# bytes stay -- exactly the C-face behavior after an abort hold
+touch_up
+assert_display 7777007777

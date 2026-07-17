@@ -1,0 +1,30 @@
+# The marquee as a script: the 5-char window advances every 400 ms
+# and wraps cyclically (the deleted 3b feature, back as a guest).
+push begin 105
+push 5242433101000300030042000200E53E36FA010D0048454C4C4F2052494E472020200090010000020000110000100000
+push 520E0111010001001102000101520101044141001000001002000105520F035200011002000101201001002411020002
+push 0100520D0140190053
+push end 861116951
+run
+# frame 0: "HELLO"
+assert_display 3E5B525278
+wait 400
+assert_display 5B52527800
+wait 400
+assert_display 5252780018
+# ... six more steps to the wrap seam ...
+wait 400
+wait 400
+wait 400
+wait 400
+wait 400
+wait 400
+wait 400
+# frame 9: "G   H" -- the H re-enters from the right (cyclic sub)
+assert_display 730000003E
+wait 400
+wait 400
+wait 400
+wait 400
+# frame 13 == frame 0: a full lap of the 13-char banner
+assert_display 3E5B525278
