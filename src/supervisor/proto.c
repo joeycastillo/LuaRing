@@ -220,8 +220,18 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
     } else if (strcmp(verb, "status") == 0) {
         static const char *lights[] = { "none", "ok", "fault" };
         if (supervisor_active_guest() != &VM_GUEST) {
-            snprintf(reply, cap, "OK status guest=shell text=%s light=%s",
-                     supervisor_status_text(), lights[supervisor_status_light()]);
+            if (supervisor_status_light() == SR08_LIGHT_FAULT) {
+                // The fault parked the VM and returned to the shell; the
+                // diagnosis must survive the trip (interim §4).
+                snprintf(reply, cap,
+                         "OK status guest=shell text=%s light=fault kind=%d pc=%u line=%u",
+                         supervisor_status_text(), vm_guest_fault_kind(),
+                         (unsigned)vm_guest_fault_pc(),
+                         (unsigned)supervisor_status_line());
+            } else {
+                snprintf(reply, cap, "OK status guest=shell text=%s light=%s",
+                         supervisor_status_text(), lights[supervisor_status_light()]);
+            }
         } else {
             vm_result_t r = vm_guest_last_result();
             static const char *names[] = { "sleep", "slice", "exited", "fault" };

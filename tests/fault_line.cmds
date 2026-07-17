@@ -1,0 +1,10 @@
+# a fault alternates its name with the source line (interim spec §4):
+# fault_div0.lua's division is on line 2, so div0 <-> "L 2" on the beat
+push_file build/tests/fault_div0.rbc
+run
+assert_icons 1 0
+assert_display 7C10767700
+wait 800
+assert_display 52005D0000
+wait 800
+assert_display 7C10767700

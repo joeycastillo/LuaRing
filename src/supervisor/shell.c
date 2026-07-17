@@ -6,6 +6,7 @@
 // both backends); reads supervisor state because it IS supervisor UI.
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "api/sr08_script_api.h"
 #include "supervisor/shell.h"
@@ -27,9 +28,29 @@ bool shell_take_rerun(void)
     return r;
 }
 
+// A fault with a known source line alternates name <-> "L <line>" on the
+// flash beat (interim §4): triage on the finger, diagnosis on the console.
+static bool alternating(void)
+{
+    return mode == SHELL_STATUS &&
+           supervisor_status_light() == SR08_LIGHT_FAULT &&
+           supervisor_status_line() != 0;
+}
+
 static void render(void)
 {
-    script_show_text(mode == SHELL_MODAL ? "run ?" : supervisor_status_text());
+    if (mode == SHELL_MODAL) {
+        script_show_text("run ?");
+        return;
+    }
+    if (alternating() && (script_millis() / SR08_SHELL_FLASH_MS) % 2u) {
+        char buf[6];
+        uint16_t line = supervisor_status_line();
+        snprintf(buf, sizeof buf, line <= 999u ? "L %u" : "L%u", (unsigned)line);
+        script_show_text(buf);
+        return;
+    }
+    script_show_text(supervisor_status_text());
 }
 
 static void shell_init(void)
@@ -73,7 +94,12 @@ static uint32_t shell_step(void)
 
     if (!awake) return GUEST_WAKE_ON_EVENT;
     render();
-    return SR08_SHELL_WAKE_MS - (uint32_t)(now - woke_at);
+    uint32_t nap = SR08_SHELL_WAKE_MS - (uint32_t)(now - woke_at);
+    if (alternating()) {
+        uint32_t to_beat = SR08_SHELL_FLASH_MS - now % SR08_SHELL_FLASH_MS;
+        if (to_beat < nap) nap = to_beat;
+    }
+    return nap;
 }
 
 const guest_vtable_t SHELL_GUEST = { shell_init, shell_step };

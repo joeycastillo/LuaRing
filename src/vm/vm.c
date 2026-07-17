@@ -51,29 +51,46 @@ bool vm_load(vm_t *vm, const uint8_t *blob, size_t len, const char **err)
     if (rbc_crc32(blob + RBC_HEADER_SIZE, len - RBC_HEADER_SIZE) != rd32(blob + RBC_OFF_CRC))
         { *err = "CRC mismatch"; return false; }
 
-    // The pool sits between the header and the code; walking it must land
-    // exactly on the code boundary (trailing junk = reject).
-    size_t pool_len = len - RBC_HEADER_SIZE - code_len;
+    // Layout after the header: pool, then the pc->line table, then code
+    // (interim §4). Parse strictly sequentially; after the table, the
+    // remainder must be exactly code_len (the exact-fit check).
     const uint8_t *pool = blob + RBC_HEADER_SIZE;
-    if (pool_len > 0x7FFF)                { *err = "const pool too large";     return false; }  // str-ref offset is 15 bits
+    size_t avail = len - RBC_HEADER_SIZE - code_len;   // pool + table budget
 
     size_t off = 0;
     for (uint16_t i = 0; i < nconst; i++) {
         vm->const_off[i] = (uint16_t)off;
-        if (off + 1 > pool_len)           { *err = "const pool truncated";     return false; }
+        if (off + 1 > avail)              { *err = "const pool truncated";     return false; }
         uint8_t tag = pool[off++];
         if (tag == RBC_CONST_INT) {
-            if (off + 4 > pool_len)       { *err = "const pool truncated";     return false; }
+            if (off + 4 > avail)          { *err = "const pool truncated";     return false; }
             off += 4;
         } else if (tag == RBC_CONST_STR) {
-            if (off + 2 > pool_len)       { *err = "const pool truncated";     return false; }
+            if (off + 2 > avail)          { *err = "const pool truncated";     return false; }
             uint16_t slen = rd16(pool + off);
             off += 2;
-            if (off + slen > pool_len)    { *err = "const pool truncated";     return false; }
+            if (off + slen > avail)       { *err = "const pool truncated";     return false; }
             off += slen;
         } else                            { *err = "bad const tag";            return false; }
     }
-    if (off != pool_len)                  { *err = "const pool has trailing bytes"; return false; }
+    size_t pool_len = off;
+    if (pool_len > 0x7FFF)                { *err = "const pool too large";     return false; }  // str-ref offset is 15 bits
+
+    // The line table: u16 count, then sorted (u16 code_off, u16 line).
+    if (off + 2 > avail)                  { *err = "line table truncated";     return false; }
+    uint16_t nlines = rd16(pool + off);
+    off += 2;
+    if ((size_t)nlines * 4u > avail - off) { *err = "line table truncated";    return false; }
+    const uint8_t *lines = pool + off;
+    uint32_t prev = 0;
+    for (uint16_t i = 0; i < nlines; i++) {
+        uint16_t co = rd16(lines + 4u * i);
+        if (co >= code_len)               { *err = "line table offset out of range"; return false; }
+        if (i > 0 && co <= prev)          { *err = "line table not sorted";    return false; }
+        prev = co;
+    }
+    off += (size_t)nlines * 4u;
+    if (off != avail)                     { *err = "trailing bytes before code"; return false; }
 
     // Mount: read-only views in, whole arena reset (all-zero = all-NIL:
     // no slot ever exposes indeterminate memory to the guest).
@@ -81,8 +98,10 @@ bool vm_load(vm_t *vm, const uint8_t *blob, size_t len, const char **err)
     memset(vm->stack,   0, sizeof vm->stack);
     memset(vm->frames,  0, sizeof vm->frames);
     memset(vm->scratch, 0, sizeof vm->scratch);
-    vm->code          = blob + RBC_HEADER_SIZE + pool_len;
+    vm->code          = pool + off;
     vm->pool          = pool;
+    vm->lines         = lines;
+    vm->line_count    = nlines;
     vm->code_len      = code_len;
     vm->pool_len      = (uint16_t)pool_len;
     vm->const_count   = nconst;
@@ -279,6 +298,17 @@ static bool eq_values(const vm_t *vm, value_t a, value_t b, bool *out)
 
 uint32_t vm_fault_pc(const vm_t *vm)   { return vm->fault_pc; }
 int      vm_fault_kind(const vm_t *vm) { return vm->fault_kind; }
+
+uint16_t vm_fault_line(const vm_t *vm)
+{
+    if (!vm->faulted) return 0;
+    uint16_t line = 0;   // the last pair at or before the fault pc wins
+    for (uint16_t i = 0; i < vm->line_count; i++) {
+        if (rd16(vm->lines + 4u * i) > vm->fault_pc) break;
+        line = rd16(vm->lines + 4u * i + 2);
+    }
+    return line;
+}
 
 #define TRAP(k) do { vm->faulted = true; vm->fault_kind = (k); return VM_FAULT; } while (0)
 

@@ -107,6 +107,7 @@ static void pump_guest(void)
         supervisor_set_guest(&SHELL_GUEST);   // its init shows the news
     } else if (r == VM_FAULT) {
         supervisor_status_set(trap_name(vm_guest_fault_kind()), SR08_LIGHT_FAULT);
+        supervisor_status_line_set(vm_guest_fault_line());
         supervisor_set_guest(&SHELL_GUEST);   // the shell displays the fault
     }
 }

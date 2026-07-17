@@ -33,7 +33,7 @@ blob = lang.compile(
 ops = rbc.disasm(blob)
 jifs = [o for o in ops if o.startswith("JMP_IF_FALSE")]
 assert len(jifs) == 2, ops
-end = len(blob) - 18 - 1  # HALT's offset in code
+end = rbc.disasm_offsets(blob)[ops.index("HALT")]  # arm-ends jump to HALT
 assert f"JMP {end}" in ops, (ops, end)
 
 # --- strings land in the pool; ints out of i8 range too; pool dedups ---
@@ -76,6 +76,17 @@ assert tail == ["LOAD_GLOBAL 1", "LOAD_GLOBAL 0",
 # --- void builtins in statement position leave nothing; value ones POP ---
 ops = rbc.disasm(lang.compile("power(1)\npoll_gesture()"))
 assert ops == ["PUSH_I8 1", "SYSCALL 1 1", "SYSCALL 10 0", "POP", "HALT"], ops
+
+# --- the pc->line table: one pair per statement-line change, sorted ---
+blob = lang.compile("local a = 1\nlocal b = 2")
+entries = rbc.line_entries(blob)
+assert [ln for _, ln in entries] == [1, 2], entries
+offs = [o for o, _ in entries]
+assert offs == sorted(offs) and offs[0] == 0, entries
+# a function body re-anchors; offsets stay globally ascending
+blob = lang.compile("local function f(n)\n  return n + 1\nend\nlocal x = f(4)")
+offs = [o for o, _ in rbc.line_entries(blob)]
+assert offs == sorted(offs) and len(offs) == len(set(offs)), offs
 
 # --- non-ASCII string literals are rejected (7-seg font is ASCII) ---
 try:
