@@ -26,6 +26,7 @@ bool vm_guest_load(const uint8_t *b, size_t len, const char **err)
 vm_result_t vm_guest_last_result(void) { return last_result; }
 uint32_t    vm_guest_fault_pc(void)    { return vm_fault_pc(&vm); }
 int         vm_guest_fault_kind(void)  { return vm_fault_kind(&vm); }
+bool        vm_guest_ready(void)       { return mounted; }
 
 static void vm_guest_init(void)
 {

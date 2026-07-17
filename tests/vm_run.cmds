@@ -1,0 +1,39 @@
+# push/run: a compiled blob over the console into the VM guest.
+# The three blobs are sr08-compile output, pasted as hex (P5-4
+# scaffolding; the binary characteristic replaces this path in H).
+
+# --- power(1) show("HI") sleep(FOREVER) -> "HI" holds on screen ---
+push begin 46
+push 524243310100000001001200020069B75125010200484900FFFFFFFF0101520101020000520001020100520D0153
+push end 1279767075
+run
+assert_display 3E24000000
+assert_icons 0 0
+assert_power on
+
+# --- local x = 1 // 0 -> trap: fault icon + ERR, held, console reports ---
+push begin 27
+push 5242433101000100020009000000A76E0907010101002311000053
+push end 2722357960
+run
+assert_icons 1 0
+assert_display 5B18180000
+# the console still answers while the fault holds (invariant 3 posture)
+clk
+
+# --- power(1) then end -> clean exit: done icon, back to the face ---
+push begin 24
+push 5242433101000000010006000000A7C741CC010152010153
+push end 1278721171
+run
+assert_icons 0 1
+# the face is the guest again: boot clock renders "00 00"
+assert_display 7777007777
+
+# --- a fresh run clears the icons ---
+push begin 46
+push 524243310100000001001200020069B75125010200484900FFFFFFFF0101520101020000520001020100520D0153
+push end 1279767075
+run
+assert_icons 0 0
+assert_display 3E24000000

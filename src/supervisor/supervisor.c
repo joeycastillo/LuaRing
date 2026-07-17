@@ -5,6 +5,7 @@
 #include "supervisor/guest.h"
 #include "supervisor/script_api_sup.h"
 #include "supervisor/supervisor.h"
+#include "supervisor/vm_guest.h"
 
 // Guest scheduler (spec §4.1): the guest runs only on deadline or event.
 static uint32_t wake_at_ms;
@@ -34,6 +35,27 @@ static bool deadline_due(void)
     return (uint32_t)(sr08_now_ms() - wake_at_ms) <= 0x7FFFFFFFu;
 }
 
+// One pump for every guest step: schedule the next wake, then — if the
+// guest is the VM — react to how it ended (D5's fault/done signalling,
+// spec §2.4). EXITED hands back to the face; FAULT lights the icon,
+// shows ERR, and HOLDS (the author is at their Mac; the console has the
+// trap detail). Recursion bottoms out: the face has no outcome.
+static void pump_guest(void)
+{
+    schedule(active_guest->step());
+    if (active_guest != &VM_GUEST) return;
+    vm_result_t r = vm_guest_last_result();
+    if (r == VM_EXITED) {
+        sr08_icons_write(false, true);
+        script_show_text("DONE");
+        supervisor_set_guest(&FACE_GUEST);
+    } else if (r == VM_FAULT) {
+        sr08_icons_write(true, false);
+        sr08_display_power(true);   // the signal must be visible
+        script_show_text("ERR");
+    }
+}
+
 void supervisor_init(void)
 {
     running = true;
@@ -42,7 +64,7 @@ void supervisor_init(void)
     clock_init();
     sapi_init();
     active_guest->init();
-    schedule(active_guest->step());
+    pump_guest();
 }
 
 void supervisor_stop(void)
@@ -60,7 +82,7 @@ void supervisor_start(void)
     sapi_drain_gestures();
     sr08_display_power(true);
     active_guest->init();
-    schedule(active_guest->step());
+    pump_guest();
 }
 
 void supervisor_set_guest(const guest_vtable_t *g)
@@ -69,7 +91,7 @@ void supervisor_set_guest(const guest_vtable_t *g)
     if (running) {
         sapi_drain_gestures();   // the new guest starts with clean input
         active_guest->init();
-        schedule(active_guest->step());
+        pump_guest();
     }
 }
 
@@ -98,11 +120,17 @@ void supervisor_step(void)
     gesture_step(sr08_now_ms());
 
     if (gesture_abort_pending()) {
-        // D17 abort: fresh guest, display on, staged input discarded.
+        // D17 abort: the supervisor takes the ring back — a fresh face,
+        // or, if a pushed script holds the ring, the face again (the one
+        // human input always escapes the guest; invariant 3).
         sapi_drain_gestures();
         sr08_display_power(true);
-        active_guest->init();
-        schedule(active_guest->step());
+        if (active_guest != &FACE_GUEST) {
+            supervisor_set_guest(&FACE_GUEST);
+        } else {
+            active_guest->init();
+            pump_guest();
+        }
         return;
     }
 
@@ -112,5 +140,5 @@ void supervisor_step(void)
     sapi_tick();
 
     if (sapi_take_event() || deadline_due())
-        schedule(active_guest->step());
+        pump_guest();
 }

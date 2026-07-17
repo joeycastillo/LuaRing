@@ -6,9 +6,12 @@
 
 #include "hal/sr08_hal.h"
 #include "supervisor/clock.h"
+#include "supervisor/guest.h"
+#include "supervisor/loader.h"
 #include "supervisor/proto.h"
 #include "supervisor/script_api_sup.h"
 #include "supervisor/supervisor.h"
+#include "supervisor/vm_guest.h"
 
 static int hex_nibble(char c)
 {
@@ -202,6 +205,86 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
         snprintf(reply, cap, sr08_platform_breaker_clear()
                  ? "OK breaker_clear"
                  : "OK breaker_clear (no breaker on this backend)");
+
+    } else if (strcmp(verb, "push") == 0) {
+        // push begin <total> | push <hex> | push end <crc>  (Phase 5
+        // scaffolding, P5-4: replaced by the binary characteristic in H).
+        if (strcmp(a1, "begin") == 0) {
+            unsigned long total;
+            if (sscanf(a2, "%lu", &total) != 1) {
+                snprintf(reply, cap, "ERR push begin needs <total>");
+                return;
+            }
+            // Never restage under a running VM: the staging buffer IS
+            // its code. Hand the ring back to the face first.
+            if (supervisor_active_guest() == &VM_GUEST)
+                supervisor_set_guest(&FACE_GUEST);
+            if (!loader_begin((uint32_t)total)) {
+                snprintf(reply, cap, "ERR push begin: bad total (max %u)",
+                         (unsigned)LOADER_MAX);
+            } else {
+                snprintf(reply, cap, "OK push begin %lu", total);
+            }
+
+        } else if (strcmp(a1, "end") == 0) {
+            unsigned long crc;
+            const uint8_t *blob;
+            size_t len;
+            const char *err = "?";
+            if (sscanf(a2, "%lu", &crc) != 1) {
+                snprintf(reply, cap, "ERR push end needs <crc>");
+            } else if (!loader_end((uint32_t)crc, &blob, &len)) {
+                snprintf(reply, cap, "ERR push end: transfer failed (length or CRC)");
+            } else if (!vm_guest_load(blob, len, &err)) {
+                snprintf(reply, cap, "ERR push end: bad blob (%s)", err);
+            } else {
+                snprintf(reply, cap, "OK push ready %u", (unsigned)len);
+            }
+
+        } else {
+            // a hex chunk; take it from the raw line (it can be long)
+            const char *hex = line + strlen(verb);
+            while (*hex == ' ' || *hex == '\t') hex++;
+            uint8_t buf[64];
+            size_t n = 0;
+            bool ok = (*hex != '\0');
+            while (ok && *hex != '\0' && *hex != ' ') {
+                int hi = hex_nibble(hex[0]);
+                int lo = (hex[1] != '\0') ? hex_nibble(hex[1]) : -1;
+                if (hi < 0 || lo < 0 || n >= sizeof buf) { ok = false; break; }
+                buf[n++] = (uint8_t)((hi << 4) | lo);
+                hex += 2;
+            }
+            if (!ok) {
+                snprintf(reply, cap, "ERR push: bad hex (pairs, max %u bytes/line)",
+                         (unsigned)sizeof buf);
+            } else if (!loader_chunk(buf, n)) {
+                snprintf(reply, cap, "ERR push: chunk rejected (no begin, or past total)");
+            } else {
+                snprintf(reply, cap, "OK push %u", (unsigned)n);
+            }
+        }
+
+    } else if (strcmp(verb, "run") == 0) {
+        if (!vm_guest_ready()) {
+            snprintf(reply, cap, "ERR run: no blob staged");
+            return;
+        }
+        sr08_icons_write(false, false);   // fresh run, fresh signals
+        supervisor_set_guest(&VM_GUEST);
+        if (!supervisor_running()) supervisor_start();
+        snprintf(reply, cap, "OK run");
+
+    } else if (strcmp(verb, "status") == 0) {
+        if (supervisor_active_guest() != &VM_GUEST) {
+            snprintf(reply, cap, "OK status guest=face");
+        } else {
+            vm_result_t r = vm_guest_last_result();
+            static const char *names[] = { "sleep", "slice", "exited", "fault" };
+            snprintf(reply, cap, "OK status guest=vm result=%s kind=%d pc=%u",
+                     names[r], vm_guest_fault_kind(),
+                     (unsigned)vm_guest_fault_pc());
+        }
 
     } else if (strcmp(verb, "clk") == 0) {
         // Clock diagnostics (3b): raw backend slots vs accumulated ms.
