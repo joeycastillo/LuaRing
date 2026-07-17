@@ -13,8 +13,10 @@ void sr08_ring_ota_lock(bool locked);
 
 // The boot-loop breaker (3b spec decision 5c). Boot accounting under a
 // .noinit magic pattern that survives watchdog resets: three consecutive
-// boots that never reach the healthy mark and the supervisor must not arm.
-bool sr08_ring_breaker_should_arm(void);   // call once per boot; counts it
+// boots that never reach the healthy mark and both the console profile add
+// and the supervisor arm are skipped -- a plain advertising, SUOTA-able ring.
+void sr08_ring_breaker_boot_strike(void);  // FIRST thing every boot (pre-GATT-db)
+bool sr08_ring_breaker_tripped(void);      // >3 strikes
 void sr08_ring_breaker_healthy(void);      // 60s-uptime timer: clear the count
 bool sr08_ring_breaker_clear(void);        // console verb; always true
 

@@ -59,6 +59,8 @@
 #undef CFG_PRF_PXPR
 #define CFG_PRF_SUOTAR
 #define CFG_PRF_BASS
+#define CFG_PRF_CUST1   // SR08 console service (3b Stage 2) -> BLE_CUSTOM1_SERVER
+                        // (rwprf_config.h:396); table in config/user_custs1_def.c
 
 /***************************************************************************************/
 /* Profile application configuration section                                           */

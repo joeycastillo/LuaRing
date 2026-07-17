@@ -12,4 +12,10 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap);
 // Returns false where no breaker exists (the sim).
 bool sr08_platform_breaker_clear(void);
 
+// Backend-defined: the raw slot/tick clock behind sr08_now_ms, for the clk
+// diagnostic verb. 0xFFFFFFFF = no raw clock here (sim) or unreadable now
+// (ring: BLE core asleep).
+#include <stdint.h>
+uint32_t sr08_platform_raw_slots(void);
+
 #endif

@@ -409,14 +409,23 @@ static struct {
     uint32_t count;
 } breaker __SECTION("retention_mem_area_uninit");
 
-bool sr08_ring_breaker_should_arm(void)
+// Struck FIRST THING every boot (user_app_on_init), BEFORE the GATT database
+// is built -- so a crash loop anywhere in boot (a bad custs1 att_db included)
+// counts, not just supervisor wedges. Consumers: the console profile add and
+// the supervisor arm both check sr08_ring_breaker_tripped(). Cleared by 60 s
+// of clean uptime (healthy timer) or the breaker_clear verb.
+void sr08_ring_breaker_boot_strike(void)
 {
     if (breaker.magic != BREAKER_MAGIC) {
         breaker.magic = BREAKER_MAGIC;
         breaker.count = 0;
     }
     breaker.count++;
-    return breaker.count <= 3u;   // 3 strikes -> stable, connectable, SUOTA-able ring
+}
+
+bool sr08_ring_breaker_tripped(void)
+{
+    return breaker.count > 3u;   // 3 strikes -> stable, connectable, SUOTA-able ring
 }
 
 void sr08_ring_breaker_healthy(void) { breaker.count = 0; }

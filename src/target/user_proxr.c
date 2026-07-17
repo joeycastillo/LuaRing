@@ -32,6 +32,16 @@
 
 #include "arch_console.h"
 
+#include <string.h>
+
+#include "app.h"                  // app_db_init (console-skip continuation)
+#include "app_callback.h"         // CALLBACK_ARGS_0
+#include "user_callback_config.h" // user_app_callbacks (static const per-TU)
+#include "app_customs.h"          // app_custs1_create_db
+#include "custs1_task.h"          // CUSTS1_VAL_WRITE_IND / CUSTS1_VAL_NTF_REQ
+#include "prf.h"                  // prf_get_task_from_id
+#include "user_custs1_def.h"      // console attribute indices
+
 #include "hal/sr08_hal.h"
 #include "supervisor/proto.h"
 #include "supervisor/supervisor.h"
@@ -44,6 +54,7 @@ static uint32_t  last_pump_ms;
 static bool      supervisor_armed;
 
 bool sr08_platform_breaker_clear(void) { return sr08_ring_breaker_clear(); }
+uint32_t sr08_platform_raw_slots(void) { return sr08_ring_raw_slots(); }
 
 static void healthy_cb(void)
 {
@@ -96,12 +107,88 @@ static void supervisor_arm_cb(void)
 void user_app_on_set_dev_config_complete(void)
 {
     default_app_on_set_dev_config_complete();   // the advertising chain starts here
-    if (sr08_ring_breaker_should_arm())
+    if (!sr08_ring_breaker_tripped())
         app_easy_timer(200, supervisor_arm_cb); // 2 s: the radio comes first
     else
         arch_printf("breaker tripped: supervisor NOT armed\r\n");
-    // Breaker tripped -> a plain advertising ring; SUOTA and (Stage 2) the
-    // console verb breaker_clear are the ways back in.
+    // Breaker tripped -> a plain advertising ring; SUOTA and the 60 s healthy
+    // timer of a clean boot are the ways back in (the console is skipped too).
+}
+
+// ------------------------------------------------------- console service --
+
+// The breaker-gated custs1 profile add, wired into cust_prf_funcs[]
+// (user_custs1_def.c). Normal boot: a straight passthrough. Tripped breaker
+// (or the canary build): the console is NOT added -- and because no GAPM
+// command was sent, no GAPM_PROFILE_ADDED_IND will re-enter the db-init
+// chain, so we reproduce that handler's continuation here verbatim
+// (app_task.c:517-536: advance the chain; when done, go connectable and
+// fire the db-init-complete callback that starts advertising).
+void sr08_console_create_db(void)
+{
+#if defined(SR08_CONSOLE_FORCE_SKIP)
+    bool add = false;   // canary image: prove the skip path on hardware
+#else
+    bool add = !sr08_ring_breaker_tripped();
+#endif
+    if (add)
+    {
+        app_custs1_create_db();
+        return;
+    }
+    arch_printf("console SKIPPED (breaker/canary)\r\n");
+    if (app_db_init())
+    {
+        ke_state_set(TASK_APP, APP_CONNECTABLE);
+        CALLBACK_ARGS_0(user_app_callbacks.app_on_db_init_complete);
+    }
+}
+
+// One reply, chunked into <=20-byte notifications on CONSOLE_TX. Bounded:
+// reply cap 128 + '\n' = 129 bytes -> at most 7 notify messages; custs1
+// serializes them internally (CUSTS1_BUSY / KE_MSG_SAVED).
+static void console_notify_reply(uint8_t conidx, const char *reply, uint16_t len)
+{
+    for (uint16_t off = 0; off < len; )
+    {
+        uint16_t n = (uint16_t)(len - off);
+        if (n > SR08_CONSOLE_TX_MAX) n = SR08_CONSOLE_TX_MAX;
+
+        struct custs1_val_ntf_ind_req *req = KE_MSG_ALLOC_DYN(CUSTS1_VAL_NTF_REQ,
+                prf_get_task_from_id(TASK_ID_CUSTS1),
+                TASK_APP,
+                custs1_val_ntf_ind_req,
+                n);
+        req->conidx = conidx;
+        req->notification = true;
+        req->handle = SR08_CONSOLE_IDX_TX_VAL;
+        req->length = n;
+        memcpy(req->value, reply + off, n);
+        KE_MSG_SEND(req);
+
+        off = (uint16_t)(off + n);
+    }
+}
+
+// A write to CONSOLE_RX is one verb line. NUL-terminate, hand it to the
+// shared protocol layer (same verbs as the emulator's stdin), notify the
+// reply back with a trailing newline as the frame delimiter.
+static void console_on_write(const struct custs1_val_write_ind *ind)
+{
+    char line[SR08_CONSOLE_RX_MAX + 1];
+    char reply[130];
+
+    uint16_t n = ind->length;
+    if (n > SR08_CONSOLE_RX_MAX) n = SR08_CONSOLE_RX_MAX;
+    memcpy(line, ind->value, n);
+    line[n] = '\0';
+
+    sr08_proto_handle_line(line, reply, 128);
+
+    uint16_t rlen = (uint16_t)strlen(reply);
+    reply[rlen++] = '\n';
+
+    console_notify_reply(ind->conidx, reply, rlen);
 }
 
 // ------------------------------------------------------------- BLE glue --
@@ -117,6 +204,10 @@ static void app_wakeup_cb(void)
 
 void user_app_on_init(void)
 {
+    // The strike comes FIRST -- before the GATT database is built -- so a
+    // crash loop anywhere in boot counts toward the breaker, not just
+    // supervisor wedges. Cleared by 60 s of clean uptime (healthy_cb).
+    sr08_ring_breaker_boot_strike();
     default_app_on_init();
     arch_printf("Booted now\r\n");
 }
@@ -215,6 +306,16 @@ void user_catch_rest_hndl(ke_msg_id_t const msgid,
             struct gattc_event_cfm *cfm = KE_MSG_ALLOC(GATTC_EVENT_CFM, src_id, dest_id, gattc_event_cfm);
             cfm->handle = ind->handle;
             KE_MSG_SEND(cfm);
+        } break;
+
+        case CUSTS1_VAL_WRITE_IND:
+        {
+            // .handle is the att-table INDEX (custs1_task.c). CCC writes
+            // arrive here too; only CONSOLE_RX carries verbs.
+            struct custs1_val_write_ind const *ind =
+                (struct custs1_val_write_ind const *) param;
+            if (ind->handle == SR08_CONSOLE_IDX_RX_VAL)
+                console_on_write(ind);
         } break;
 
         default:

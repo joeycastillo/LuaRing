@@ -203,6 +203,14 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
                  ? "OK breaker_clear"
                  : "OK breaker_clear (no breaker on this backend)");
 
+    } else if (strcmp(verb, "clk") == 0) {
+        // Clock diagnostics (3b): raw backend slots vs accumulated ms.
+        // raw=4294967295 means "no raw clock here" (emulator) or "core
+        // asleep" (ring, mid-wake) -- see sr08_platform_raw_slots.
+        snprintf(reply, cap, "OK clk raw=%lu ms=%lu",
+                 (unsigned long)sr08_platform_raw_slots(),
+                 (unsigned long)sr08_now_ms());
+
     } else {
         snprintf(reply, cap, "ERR unknown verb \"%s\"", verb);
     }
