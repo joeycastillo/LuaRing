@@ -7,7 +7,12 @@
 //   __SECTION            compiler.h:79 (GCC: plain section attribute)
 //   uninit section name  ldscript_DA14585_586.lds.S:243-248 ("retention_mem_area_uninit")
 //   GLOBAL_INT_*         ll.h
-//   slot clock           lld_evt_time_get(), 625 us BLE slots (ATC used it too)
+//   slot clock           lld_evt_time_get(), 625 us BLE slots (ATC used it too);
+//                        BASETIMECNT is 27 BITS (da14585_586.h BLE_BASETIMECNT_REG,
+//                        mask 0x7FFFFFF) and is only readable while the BLE core
+//                        is powered: arch_main.c:459 ble_is_powered() is the SDK's
+//                        own gate for touching it (CLK_RADIO_REG.BLE_ENABLE,
+//                        !DEEP_SLEEP_STAT, !RW_WAKE_UP_ONGOING) -- mirrored below
 //   battery              battery_get_voltage is DA14531-ONLY (battery.h:97);
 //                        the 585 path is adc_get_vbat_sample(false) -- the sum
 //                        of two 10-bit VBAT3V samples, attenuated, full scale
@@ -23,6 +28,7 @@
 #include "gpio.h"
 #include "ll.h"
 #include "lld_evt.h"
+#include "rwip.h"
 #include "timer0.h"
 #include "timer0_2.h"
 #include "user_periph_setup.h"
@@ -174,20 +180,41 @@ void start_refresh_timer(void)
 // ------------------------------------------------------------------ time --
 
 // BLE slot clock -> monotonic ms. 8 slots = 5 ms exactly; the remainder
-// carry keeps long-run accuracy, and delta accumulation makes the 31-day
-// slot wrap invisible to the contract's 49.7-day ms wrap.
+// carry keeps long-run accuracy. BASETIMECNT is 27-bit, so deltas are taken
+// mod 2^27 -- the 23.3 h natural wrap then costs nothing. The clock is
+// frozen while the BLE core can't be read and catches up (via the SDK's
+// hardware sleep correction) on the first read after it wakes.
 static uint32_t last_slots, ms_acc, slot_rem;
+
+#define SLOT_MASK 0x07FFFFFFu   // BASETIMECNT width (da14585_586.h)
+
+// arch_main.c:459 ble_is_powered(), mirrored (it is file-static there).
+// Reading BASETIMECNT outside this window returns garbage: one such read
+// costs the accumulator exactly 2^32/8 ms = 6 d 5:07:51 -- the bench's
+// +5:08 clock jump (2026-07-16, twice diagnosed, this is the real fix).
+static bool slot_clock_valid(void)
+{
+    return (GetBits16(CLK_RADIO_REG, BLE_ENABLE) == 1) &&
+           (GetBits32(BLE_DEEPSLCNTL_REG, DEEP_SLEEP_STAT) == 0) &&
+           !(rwip_prevent_sleep_get() & RW_WAKE_UP_ONGOING);
+}
 
 uint32_t sr08_now_ms(void)
 {
     uint32_t ms;
     GLOBAL_INT_DISABLE();
-    uint32_t s = lld_evt_time_get();
-    uint32_t d = s - last_slots;          // unsigned wrap-safe
-    last_slots = s;
-    uint32_t t = d * 5u + slot_rem;
-    ms_acc  += t / 8u;
-    slot_rem = t % 8u;
+    if (slot_clock_valid()) {
+        uint32_t s = lld_evt_time_get();
+        uint32_t d = (s - last_slots) & SLOT_MASK;   // 27-bit wrap-safe
+        // The BLE core wakes for every advertising/connection event, so a
+        // real gap is seconds; half the counter range (~11.6 h) can only be
+        // a glitch or backwards step. Swallow it instead of leaping.
+        if (d > (SLOT_MASK >> 1)) d = 0;
+        last_slots = s;
+        uint32_t t = d * 5u + slot_rem;
+        ms_acc  += t / 8u;
+        slot_rem = t % 8u;
+    }
     ms = ms_acc;
     GLOBAL_INT_RESTORE();
     return ms;
@@ -211,6 +238,13 @@ static void touch_enqueue(bool down)
 
 bool sr08_poll_touch_event(sr08_touch_event_t *out)
 {
+    // No dequeue while the clock is frozen (mid-wake): a stamp taken now
+    // would be pre-sleep time, and the catch-up leap on the next valid read
+    // would turn it into a phantom 600 ms/5 s hold. Edges wait in the queue
+    // for the few ms the BLE core needs; they are stamped on the first
+    // pump pass after it is up.
+    if (!slot_clock_valid()) return false;
+
     bool got = false;
     GLOBAL_INT_DISABLE();
     if (tq_len != 0) {
@@ -235,7 +269,12 @@ void sr08_touch_inject(bool down)
 }
 
 // Ring-only diagnostics for the clk verb (temporary, 3b bench).
-uint32_t sr08_ring_raw_slots(void) { return lld_evt_time_get(); }
+// 0xFFFFFFFF = "core asleep, not readable" (raw slots are 27-bit, so the
+// sentinel is unambiguous).
+uint32_t sr08_ring_raw_slots(void)
+{
+    return slot_clock_valid() ? lld_evt_time_get() : 0xFFFFFFFFu;
+}
 
 // ATC's sleep-resume helper, verbatim (pre-3b user_proxr.c).
 static void resume_from_sleep(void)
