@@ -89,7 +89,10 @@ enum {
     RBC_SYS_SLEEP        = 13,  // sleep(ms) — suspends
     RBC_SYS_LEN          = 14,  // len(s) -> int
     RBC_SYS_SUB          = 15,  // sub(s, start, n) -> str, cyclic window
-    RBC_SYS_COUNT        = 16,
+    RBC_SYS_I2C_READ     = 16,  // i2c_read(addr, reg) -> int; -1 = bus condition
+    RBC_SYS_I2C_WRITE    = 17,  // i2c_write(addr, reg, val) -> bool
+    RBC_SYS_P30          = 18,  // p30() -> bool; raw P3_0 level
+    RBC_SYS_COUNT        = 19,
 };
 
 // CRC-32, reflected 0xEDB88320 (same algorithm as tools/make_bin_ota.py

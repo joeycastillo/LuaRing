@@ -506,7 +506,7 @@ vm_result_t vm_run(vm_t *vm, unsigned budget, uint32_t now_ms, uint32_t *out_wak
 
         case OP_SYSCALL: {
             static const uint8_t arity[RBC_SYS_COUNT] =
-                { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 3 };
+                { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 3, 2, 3, 0 };
             uint8_t idx, argc;
             if (!fetch8(vm, &idx) || !fetch8(vm, &argc)) break;
             if (idx >= RBC_SYS_COUNT || argc != arity[idx])
@@ -588,6 +588,26 @@ vm_result_t vm_run(vm_t *vm, unsigned budget, uint32_t now_ms, uint32_t *out_wak
                 push(vm, mk_str(1, off, (uint32_t)want));
                 break;
             }
+            case RBC_SYS_I2C_READ: {
+                int32_t reg, addr;
+                if (!pop_int(vm, &reg) || !pop_int(vm, &addr)) break;
+                if (addr < 0 || addr > 127 || reg < 0 || reg > 255)
+                    { trap(vm, VM_TRAP_SYSCALL); break; }   // S4: author bug
+                push(vm, mk_int(vm_sys_i2c_read((uint8_t)addr, (uint8_t)reg)));
+                break;
+            }
+            case RBC_SYS_I2C_WRITE: {
+                int32_t val, reg, addr;
+                if (!pop_int(vm, &val) || !pop_int(vm, &reg) || !pop_int(vm, &addr)) break;
+                if (addr < 0 || addr > 127 || reg < 0 || reg > 255 || val < 0 || val > 255)
+                    { trap(vm, VM_TRAP_SYSCALL); break; }
+                push(vm, mk_bool(vm_sys_i2c_write((uint8_t)addr, (uint8_t)reg,
+                                                  (uint8_t)val)));
+                break;
+            }
+            case RBC_SYS_P30:
+                push(vm, mk_bool(vm_sys_p30()));
+                break;
             }
             break;
         }
