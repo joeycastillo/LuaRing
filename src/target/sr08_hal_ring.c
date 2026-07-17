@@ -229,6 +229,24 @@ static volatile unsigned  tq_head, tq_len;            // NO clock reads at wake 
                                                       // mid-wake poison the accumulator
                                                       // (bench 2026-07-16, the +5:08 bug)
 
+// The wkupct is hard one-shot (WKUP_QUADEC_Handler clears WKUP_ENABLE_IRQ
+// before our callback runs) and can only watch one polarity, so edges CAN
+// be lost: anything that fires between the callback's level read and its
+// re-arm leaves the armed polarity pointing the wrong way. ATC never
+// noticed -- his callback ignored releases -- but the gesture recognizer
+// depends on paired edges: one lost release = a phantom 600 ms long-tap
+// and a phantom 5 s abort (bench 2026-07-16). Three defenses:
+//   1. direction comes from the polarity we ARMED, never a level read
+//      in the ISR (the event that fired is the event we armed for);
+//   2. 10 ms hardware debounce (units: ms, max 63 -- wkupct_quadec.h:359);
+//   3. the poll path below reconciles the pin level against the last
+//      physical edge and synthesizes whatever the wkupct dropped.
+static volatile bool armed_release;   // what bootstrap armed for
+static volatile bool phys_down;       // last PHYSICAL edge (ISR/reconcile;
+                                      // injected events deliberately excluded
+                                      // so console touch sim isn't "corrected")
+static uint8_t       mismatch_polls;  // pump-side, main context only
+
 static void touch_enqueue(bool down)
 {
     if (tq_len == TOUCH_QUEUE_CAP) return;   // full: drop (human-rate input)
@@ -254,11 +272,33 @@ bool sr08_poll_touch_event(sr08_touch_event_t *out)
         got = true;
     }
     GLOBAL_INT_RESTORE();
-    if (got)
+    if (got) {
         out->at_ms = sr08_now_ms();   // stamped at dequeue, in pump context, chip
                                       // fully awake; ~10ms accuracy is plenty for
                                       // the 600/5000ms gesture thresholds
-    return got;
+        mismatch_polls = 0;
+        return true;
+    }
+
+    // Queue empty: reconcile. If the pin level disagrees with the last
+    // physical edge for two consecutive polls (~20 ms at pump cadence --
+    // a software debounce on top of the hardware one), the wkupct dropped
+    // an edge; synthesize it and re-arm from the true level. Bounded: one
+    // GPIO read per poll, one synthetic event per settled disagreement.
+    bool pin_down = !GPIO_GetPinStatus(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN);
+    if (pin_down == phys_down) {
+        mismatch_polls = 0;
+        return false;
+    }
+    if (++mismatch_polls < 2u) return false;
+    mismatch_polls = 0;
+    GLOBAL_INT_DISABLE();
+    phys_down = pin_down;
+    sr08_ring_touch_bootstrap();      // heal the armed polarity too
+    GLOBAL_INT_RESTORE();
+    out->down  = pin_down;
+    out->at_ms = sr08_now_ms();
+    return true;
 }
 
 void sr08_touch_inject(bool down)
@@ -293,16 +333,20 @@ static void resume_from_sleep(void)
     }
 }
 
-// Both-edge capture from a single-edge controller: read the level, emit the
-// edge, re-register for the opposite polarity (ATC's pattern, extended --
-// ATC only acted on presses; the gesture recognizer needs releases too).
+// Both-edge capture from a single-edge controller (ATC's pattern, hardened).
+// The fired event is the event we armed for -- deriving direction from a
+// level read here is what desynced the bench (the level can bounce between
+// the hardware edge and this callback).
 static void touch_edge_cb(void)
 {
     resume_from_sleep();
-    bool down = !GPIO_GetPinStatus(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN);  // LOW = touched
+    bool down = !armed_release;   // armed for release -> this IS the release
+    phys_down = down;
     touch_enqueue(down);
     sr08_ring_touch_bootstrap();
 }
+
+#define TOUCH_DEBOUNCE_MS 10u   // hw units are ms, max 63 (wkupct_quadec.h:359)
 
 void sr08_ring_touch_bootstrap(void)
 {
@@ -310,14 +354,16 @@ void sr08_ring_touch_bootstrap(void)
     if (!GPIO_GetPinStatus(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN))
     {
         // touched now -> wake me on release (HIGH)
+        armed_release = true;
         wkupct_enable_irq(WKUPCT_PIN_SELECT(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN),
                           WKUPCT_PIN_POLARITY(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN, WKUPCT_PIN_POLARITY_HIGH),
-                          1, 0);
+                          1, TOUCH_DEBOUNCE_MS);
     } else {
         // idle now -> wake me on touch (LOW)
+        armed_release = false;
         wkupct_enable_irq(WKUPCT_PIN_SELECT(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN),
                           WKUPCT_PIN_POLARITY(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN, WKUPCT_PIN_POLARITY_LOW),
-                          1, 0);
+                          1, TOUCH_DEBOUNCE_MS);
     }
 }
 
@@ -379,6 +425,8 @@ void sr08_hal_init(void)
     current_line = 0;
     display_on = want_on = ota_locked = false;
     tq_head = tq_len = 0;
+    phys_down = false;
+    mismatch_polls = 0;
     batt_pending = false;
     start_refresh_timer();
 }
