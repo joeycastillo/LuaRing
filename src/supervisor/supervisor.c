@@ -8,6 +8,7 @@
 // Guest scheduler (spec §4.1): the guest runs only on deadline or event.
 static uint32_t wake_at_ms;
 static bool     wake_event_only;
+static bool     running;   // stop/start verbs (D17's BLE half, 3b)
 
 static void schedule(uint32_t r)
 {
@@ -27,6 +28,7 @@ static bool deadline_due(void)
 
 void supervisor_init(void)
 {
+    running = true;
     sr08_display_power(true);   // panel policy is the supervisor's
     gesture_init();
     clock_init();
@@ -35,9 +37,44 @@ void supervisor_init(void)
     schedule(guest_step());
 }
 
+void supervisor_stop(void)
+{
+    if (!running) return;
+    running = false;
+    sr08_display_power(false);
+}
+
+void supervisor_start(void)
+{
+    if (running) return;
+    running = true;
+    gesture_init();
+    sapi_drain_gestures();
+    sr08_display_power(true);
+    guest_init();
+    schedule(guest_step());
+}
+
+bool supervisor_running(void) { return running; }
+
+uint32_t supervisor_ms_to_deadline(void)
+{
+    if (!running || wake_event_only) return 0xFFFFFFFFu;
+    uint32_t now = sr08_now_ms();
+    return ((uint32_t)(now - wake_at_ms) <= 0x7FFFFFFFu) ? 0u
+                                                         : (uint32_t)(wake_at_ms - now);
+}
+
 // Fixed order (spec §4.1): edges -> recognizer -> forward -> tick -> guest.
 void supervisor_step(void)
 {
+    if (!running) {
+        // Guest detached: drain-and-discard (bounded by the 8-deep queue).
+        sr08_touch_event_t d;
+        while (sr08_poll_touch_event(&d)) {}
+        return;
+    }
+
     sr08_touch_event_t e;
     while (sr08_poll_touch_event(&e)) gesture_feed(&e);
     gesture_step(sr08_now_ms());

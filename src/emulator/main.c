@@ -15,6 +15,9 @@
 
 static bool interactive;
 
+// No boot-loop breaker on the sim (proto.h contract).
+bool sr08_platform_breaker_clear(void) { return false; }
+
 // Print the reply; under a pipe, the first ERR is fatal (spec P2-8).
 static void reply_out(const char *reply)
 {
