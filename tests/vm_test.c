@@ -613,8 +613,27 @@ static void test_adversarial(void)
     printf("vm_test: adversarial - every malformed blob faults, none escapes\n");
 }
 
-int main(void)
+// --load-check: vm_load a blob from stdin, report OK/err. The compiler's
+// round-trip test pipes its output through this — the one place the
+// Python emitter and the C loader meet before the ring does.
+static int load_check(void)
 {
+    static uint8_t blob[4096];
+    size_t n = fread(blob, 1, sizeof blob, stdin);
+    vm_t vm;
+    const char *err = "blob too large";
+    if (n < sizeof blob && vm_load(&vm, blob, n, &err)) {
+        printf("OK\n");
+        return 0;
+    }
+    printf("err: %s\n", err);
+    return 1;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1 && strcmp(argv[1], "--load-check") == 0)
+        return load_check();
     test_loader();
     test_dispatch();
     test_frames();
