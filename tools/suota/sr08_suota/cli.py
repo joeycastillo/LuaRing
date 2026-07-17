@@ -160,6 +160,31 @@ def cmd_run(args, log) -> int:
     return asyncio.run(go())
 
 
+def cmd_compile(args, log) -> int:
+    from . import lang
+
+    try:
+        with open(args.source, "r", encoding="utf-8") as f:
+            source = f.read()
+    except OSError as e:
+        log.error("%s", e)
+        return 1
+    try:
+        blob = lang.compile(source)
+    except lang.LangError as e:
+        log.error("%s: %s", args.source, e)
+        return 1
+    out = args.output or (args.source.rsplit(".", 1)[0] + ".rbc")
+    with open(out, "wb") as f:
+        f.write(blob)
+    log.info("%s -> %s (%d bytes)", args.source, out, len(blob))
+    if args.disasm:
+        from .lang import rbc
+        for off, line in zip(rbc.disasm_offsets(blob), rbc.disasm(blob)):
+            print(f"{off:5d}  {line}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="sr08", description="SR08 ring SUOTA CLI")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -203,6 +228,11 @@ def main(argv=None) -> int:
     rp.add_argument("--device", help="device name substring or UUID (default: the single SR08 in range)")
     rp.add_argument("--timeout", type=float, default=30.0, help="scan timeout in seconds (default 30)")
 
+    lp = sub.add_parser("compile", help="compile a Lua-subset script to .rbc bytecode")
+    lp.add_argument("source", help="the .lua source file")
+    lp.add_argument("-o", "--output", help="output path (default: source with .rbc)")
+    lp.add_argument("--disasm", action="store_true", help="print the bytecode disassembly")
+
     args = ap.parse_args(argv)
     if args.command == "push":
         if not 1 <= args.block_size <= 240:
@@ -212,7 +242,8 @@ def main(argv=None) -> int:
 
     log = setup_logging(args.command)
     handler = {"scan": cmd_scan, "info": cmd_info, "push": cmd_push,
-               "verb": cmd_verb, "console": cmd_console, "run": cmd_run}[args.command]
+               "verb": cmd_verb, "console": cmd_console, "run": cmd_run,
+               "compile": cmd_compile}[args.command]
     try:
         return handler(args, log)
     except KeyboardInterrupt:
