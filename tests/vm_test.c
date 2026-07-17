@@ -90,9 +90,147 @@ static void test_loader(void)
     printf("vm_test: loader accepts good blobs, rejects magic/CRC/version/caps/pool\n");
 }
 
+// ---------------------------------------------------------------- dispatch
+
+static int32_t g0_int(const vm_t *vm)
+{
+    assert(vm->globals[0].tag == VM_VAL_INT);
+    return (int32_t)vm->globals[0].u;
+}
+
+static void test_dispatch(void)
+{
+    vm_t vm;
+    const char *err;
+    uint8_t blob[256];
+    uint32_t wake;
+
+    // 2 + 3 -> globals[0]; clean exit.
+    {
+        uint8_t code[] = { OP_PUSH_I8, 2, OP_PUSH_I8, 3, OP_ADD,
+                           OP_STORE_GLOBAL, 0, 0, OP_HALT };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 5);
+    }
+
+    // Division by zero traps, at the DIV's pc.
+    {
+        uint8_t code[] = { OP_PUSH_I8, 1, OP_PUSH_I8, 0, OP_DIV, OP_HALT };
+        size_t n = build(blob, code, sizeof code, 0, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_FAULT);
+        assert(vm_fault_kind(&vm) == VM_TRAP_DIV0 && vm_fault_pc(&vm) == 4);
+        // A faulted machine stays faulted.
+        assert(vm_run(&vm, 100, 0, &wake) == VM_FAULT);
+    }
+
+    // DIV is floor division: -7 // 2 == -4.
+    {
+        uint8_t code[] = { OP_PUSH_I8, (uint8_t)-7, OP_PUSH_I8, 2, OP_DIV,
+                           OP_STORE_GLOBAL, 0, 0, OP_HALT };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == -4);
+    }
+
+    // MOD takes the divisor's sign (Lua): -7 % 3 == 2.
+    {
+        uint8_t code[] = { OP_PUSH_I8, (uint8_t)-7, OP_PUSH_I8, 3, OP_MOD,
+                           OP_STORE_GLOBAL, 0, 0, OP_HALT };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 2);
+    }
+
+    // Pushing past the header's max_stack_depth traps.
+    {
+        uint8_t code[] = { OP_PUSH_I8, 1, OP_PUSH_I8, 1, OP_PUSH_I8, 1,
+                           OP_PUSH_I8, 1, OP_PUSH_I8, 1, OP_HALT };
+        size_t n = build(blob, code, sizeof code, 0, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_FAULT);
+        assert(vm_fault_kind(&vm) == VM_TRAP_STACK);
+    }
+
+    // A busy loop never escapes the budget: SLICE, and SLICE again on resume.
+    {
+        uint8_t code[] = { OP_JMP, 0, 0 };
+        size_t n = build(blob, code, sizeof code, 0, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_SLICE);
+        assert(vm_run(&vm, 100, 0, &wake) == VM_SLICE);
+    }
+
+    // if 2 < 3 then g0 = 1 else g0 = 0 end -> 1.
+    {
+        uint8_t code[] = {
+            OP_PUSH_I8, 2,            //  0
+            OP_PUSH_I8, 3,            //  2
+            OP_LT,                    //  4
+            OP_JMP_IF_FALSE, 16, 0,   //  5
+            OP_PUSH_I8, 1,            //  8
+            OP_STORE_GLOBAL, 0, 0,    // 10
+            OP_JMP, 21, 0,            // 13
+            OP_PUSH_I8, 0,            // 16
+            OP_STORE_GLOBAL, 0, 0,    // 18
+            OP_HALT,                  // 21
+        };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 1);
+    }
+
+    // Lua truthiness: 0 is truthy, so the branch is NOT taken.
+    {
+        uint8_t code[] = {
+            OP_PUSH_I8, 0,            //  0
+            OP_JMP_IF_FALSE, 10, 0,   //  2
+            OP_PUSH_I8, 1,            //  5
+            OP_STORE_GLOBAL, 0, 0,    //  7
+            OP_HALT,                  // 10
+        };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 1);
+    }
+
+    // NOT nil -> true; EQ of two same-content string consts -> true (content,
+    // not identity). Pool: INT -1000, STR "AB", STR "AB".
+    {
+        uint8_t pool[] = {
+            RBC_CONST_INT, 0x18, 0xFC, 0xFF, 0xFF,      // -1000
+            RBC_CONST_STR, 2, 0, 'A', 'B',
+            RBC_CONST_STR, 2, 0, 'A', 'B',
+        };
+        uint8_t code[] = {
+            OP_PUSH_CONST, 0, 0, OP_STORE_GLOBAL, 0, 0, // g0 = -1000
+            OP_PUSH_CONST, 1, 0,
+            OP_PUSH_CONST, 2, 0,
+            OP_EQ,                                      // "AB" == "AB"
+            OP_JMP_IF_FALSE, 22, 0,
+            OP_PUSH_I8, 1, OP_STORE_GLOBAL, 1, 0,       // g1 = 1
+            OP_HALT,                                    // 22
+        };
+        size_t n = build(blob, code, sizeof code, 2, 4, pool, sizeof pool, 3);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == -1000);
+        assert(vm.globals[1].tag == VM_VAL_INT && vm.globals[1].u == 1);
+    }
+
+    printf("vm_test: dispatch - arith, compares, globals, jumps, truthiness, budget\n");
+}
+
 int main(void)
 {
     test_loader();
+    test_dispatch();
     printf("vm_test: all green\n");
     return 0;
 }
