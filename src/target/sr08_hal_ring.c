@@ -404,10 +404,23 @@ bool sr08_battery_read_complete(uint16_t *out_mv)
 // --------------------------------------------------------------- breaker --
 
 #define BREAKER_MAGIC 0x53523038u   // "SR08"
-static struct {
+
+// NOT in retention_mem_area_uninit: that section (top of RAM, 0x07FD476C in
+// the 3b map, above __StackLimit) does NOT survive watchdog resets -- proven
+// on the bench 2026-07-17: a marked count reverted across every WDG cycle
+// while a sentinel in the band below kept its value. The section's design
+// purpose is SLEEP survival; reset re-entry clobbers the RAM top (boot-ROM
+// workspace, by elimination). The SDK's own reset-survival story is
+// STATUS_BASE (nmi_handler.c, 0x07FD0050 on the 585, "always retained RAM"
+// -- crash dumps written there are meant to be read AFTER the reset). The
+// breaker lives just past that dump area, in the same empirically-proven
+// no-man's-land between __HeapLimit and __StackLimit that no linker section
+// claims.
+#define SR08_BREAKER_ADDR 0x07FD0090u   // STATUS_BASE(585) + 0x40
+static struct sr08_breaker {
     uint32_t magic;
     uint32_t count;
-} breaker __SECTION("retention_mem_area_uninit");
+} * const breaker = (struct sr08_breaker *)SR08_BREAKER_ADDR;
 
 // Struck FIRST THING every boot (user_app_on_init), BEFORE the GATT database
 // is built -- so a crash loop anywhere in boot (a bad custs1 att_db included)
@@ -416,20 +429,20 @@ static struct {
 // of clean uptime (healthy timer) or the breaker_clear verb.
 void sr08_ring_breaker_boot_strike(void)
 {
-    if (breaker.magic != BREAKER_MAGIC) {
-        breaker.magic = BREAKER_MAGIC;
-        breaker.count = 0;
+    if (breaker->magic != BREAKER_MAGIC) {
+        breaker->magic = BREAKER_MAGIC;
+        breaker->count = 0;
     }
-    breaker.count++;
+    breaker->count++;
 }
 
 bool sr08_ring_breaker_tripped(void)
 {
-    return breaker.count > 3u;   // 3 strikes -> stable, connectable, SUOTA-able ring
+    return breaker->count > 3u;   // 3 strikes -> stable, connectable, SUOTA-able ring
 }
 
-void sr08_ring_breaker_healthy(void) { breaker.count = 0; }
-bool sr08_ring_breaker_clear(void)   { breaker.count = 0; return true; }
+void sr08_ring_breaker_healthy(void) { breaker->count = 0; }
+bool sr08_ring_breaker_clear(void)   { breaker->count = 0; return true; }
 
 // ------------------------------------------------------------------ init --
 
