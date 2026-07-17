@@ -25,6 +25,8 @@ class _Codegen:
         self.pool = []          # [('int', v) | ('str', s)]
         self.pool_index = {}
         self.fixups = []        # (code position of a u16, function name)
+        self.lines = []         # (code_off, source_line), sorted by emission
+        self.last_line = None
         self.cur = 0            # operand-stack height, current body
         self.max = 0
 
@@ -80,6 +82,7 @@ class _Codegen:
             fi.code_off = len(self.code)
             self.cur = 0
             self.max = 0
+            self.last_line = None   # a fresh region: re-anchor the line table
             for st in fi.body:
                 if not isinstance(st, ast.FuncDecl):
                     self.stat(st)
@@ -91,11 +94,17 @@ class _Codegen:
 
         max_stack = min(VM_STACK_MAX, main_max + sum(body_maxes))
         return rbc.pack(len(self.info.globals), max_stack,
-                        rbc.pack_pool(self.pool), self.code)
+                        rbc.pack_pool(self.pool), self.code, self.lines)
 
     # -- statements --------------------------------------------------
 
     def stat(self, st):
+        # The pc->line table: one pair whenever the source line changes.
+        # FuncDecls emit nothing where they stand, so they record nothing
+        # (a pair would share its offset with the next statement's).
+        if not isinstance(st, ast.FuncDecl) and st.line and st.line != self.last_line:
+            self.lines.append((len(self.code), st.line))
+            self.last_line = st.line
         if isinstance(st, (ast.Local, ast.Assign)):
             names = st.names if isinstance(st, ast.Local) else st.targets
             for e in st.exprs:

@@ -18,11 +18,13 @@ static void put32(uint8_t *p, uint32_t v)
     p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
 }
 
-// Hand-assemble a blob: header + const pool + code, CRC filled in.
-// pool is the already-serialized constant pool (NULL/0 for none).
-static size_t build(uint8_t *out, const uint8_t *code, uint16_t code_len,
-                    uint16_t globals, uint16_t maxstack,
-                    const uint8_t *pool, size_t pool_len, uint16_t const_count)
+// Hand-assemble a blob: header + pool + line table + code, CRC filled in.
+// pairs is the serialized pc->line table (npairs entries of u16 off,
+// u16 line); the count word is mandatory in the format, 0 pairs legal.
+static size_t build_lines(uint8_t *out, const uint8_t *code, uint16_t code_len,
+                          uint16_t globals, uint16_t maxstack,
+                          const uint8_t *pool, size_t pool_len, uint16_t const_count,
+                          const uint8_t *pairs, uint16_t npairs)
 {
     memcpy(out, RBC_MAGIC, 4);
     out[4] = RBC_VERSION;
@@ -31,11 +33,25 @@ static size_t build(uint8_t *out, const uint8_t *code, uint16_t code_len,
     put16(out + 8, maxstack);
     put16(out + 10, code_len);
     put16(out + 12, const_count);
-    if (pool_len) memcpy(out + RBC_HEADER_SIZE, pool, pool_len);
-    memcpy(out + RBC_HEADER_SIZE + pool_len, code, code_len);
-    size_t total = RBC_HEADER_SIZE + pool_len + code_len;
+    size_t off = RBC_HEADER_SIZE;
+    if (pool_len) memcpy(out + off, pool, pool_len);
+    off += pool_len;
+    put16(out + off, npairs);
+    off += 2;
+    if (npairs) memcpy(out + off, pairs, (size_t)npairs * 4u);
+    off += (size_t)npairs * 4u;
+    memcpy(out + off, code, code_len);
+    size_t total = off + code_len;
     put32(out + 14, rbc_crc32(out + RBC_HEADER_SIZE, total - RBC_HEADER_SIZE));
     return total;
+}
+
+static size_t build(uint8_t *out, const uint8_t *code, uint16_t code_len,
+                    uint16_t globals, uint16_t maxstack,
+                    const uint8_t *pool, size_t pool_len, uint16_t const_count)
+{
+    return build_lines(out, code, code_len, globals, maxstack,
+                       pool, pool_len, const_count, NULL, 0);
 }
 
 // ---------------------------------------------------------------- loader
@@ -676,6 +692,62 @@ static void test_guest(void)
     printf("vm_test: guest - loader staging/CRC, VM_GUEST init/step mapping\n");
 }
 
+// ---------------------------------------------------------------- lines
+
+static void test_lines(void)
+{
+    vm_t vm;
+    const char *err;
+    uint8_t blob[256];
+    uint32_t wake;
+
+    // pairs {(0,1),(4,3)}: a fault at pc 4 is line 3; at pc 2, line 1.
+    // code: PUSH_I8 1; PUSH_I8 0; DIV (pc 4) -> DIV0.
+    uint8_t code[] = { OP_PUSH_I8, 1, OP_PUSH_I8, 0, OP_DIV, OP_HALT };
+    uint8_t pairs[] = { 0, 0, 1, 0, 4, 0, 3, 0 };
+    size_t n = build_lines(blob, code, sizeof code, 0, 4, NULL, 0, 0, pairs, 2);
+    assert(vm_load(&vm, blob, n, &err));
+    assert(vm_run(&vm, 100, 0, &wake) == VM_FAULT);
+    assert(vm_fault_kind(&vm) == VM_TRAP_DIV0 && vm_fault_pc(&vm) == 4);
+    assert(vm_fault_line(&vm) == 3);
+
+    // A fault before the second pair's offset maps to the first pair.
+    // Same 6-byte layout, but POP faults immediately at pc 0.
+    uint8_t code2[] = { OP_POP, OP_PUSH_I8, 1, OP_PUSH_I8, 0, OP_DIV };
+    size_t n2 = build_lines(blob, code2, sizeof code2, 0, 4, NULL, 0, 0, pairs, 2);
+    assert(vm_load(&vm, blob, n2, &err));
+    assert(vm_run(&vm, 100, 0, &wake) == VM_FAULT);
+    assert(vm_fault_kind(&vm) == VM_TRAP_STACK);
+    assert(vm_fault_line(&vm) == 1);
+
+    // No pairs: line reads 0 (unknown).
+    uint8_t code3[] = { OP_POP, OP_HALT };
+    size_t n3 = build(blob, code3, sizeof code3, 0, 4, NULL, 0, 0);
+    assert(vm_load(&vm, blob, n3, &err));
+    assert(vm_run(&vm, 100, 0, &wake) == VM_FAULT);
+    assert(vm_fault_line(&vm) == 0);
+
+    // An unsorted table is rejected at load.
+    uint8_t bad_order[] = { 4, 0, 3, 0, 0, 0, 1, 0 };
+    size_t n4 = build_lines(blob, code, sizeof code, 0, 4, NULL, 0, 0, bad_order, 2);
+    err = NULL;
+    assert(!vm_load(&vm, blob, n4, &err) && err);
+
+    // A pair offset at/past code_len is rejected at load.
+    uint8_t bad_off[] = { 6, 0, 1, 0 };   // code_len is 6
+    size_t n5 = build_lines(blob, code, sizeof code, 0, 4, NULL, 0, 0, bad_off, 1);
+    err = NULL;
+    assert(!vm_load(&vm, blob, n5, &err) && err);
+
+    // A count that overruns the blob is rejected at load.
+    size_t n6 = build_lines(blob, code, sizeof code, 0, 4, NULL, 0, 0, pairs, 2);
+    blob[RBC_HEADER_SIZE] = 0xFF;   // no pool: the count word is first
+    err = NULL;
+    assert(!vm_load(&vm, blob, n6, &err) && err);
+
+    printf("vm_test: lines - pc->line lookup, unsorted/oob/overrun rejected\n");
+}
+
 // --load-check: vm_load a blob from stdin, report OK/err. The compiler's
 // round-trip test pipes its output through this — the one place the
 // Python emitter and the C loader meet before the ring does.
@@ -703,6 +775,7 @@ int main(int argc, char **argv)
     test_syscalls();
     test_adversarial();
     test_guest();
+    test_lines();
     printf("vm_test: all green\n");
     return 0;
 }

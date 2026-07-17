@@ -1,0 +1,19 @@
+# Every author-reachable trap shows its name (interim spec §3) with the
+# red dot. Bytes captured from the emulator (fault fixtures compiled from
+# tests/scripts/ at make test time).
+push_file build/tests/fault_div0.rbc
+run
+assert_icons 1 0
+assert_display 7C10767700
+push_file build/tests/fault_type.rbc
+run
+assert_icons 1 0
+assert_display 5B5A6E1F5B
+push_file build/tests/fault_depth.rbc
+run
+assert_icons 1 0
+assert_display 7C5B1F5A3A
+push_file build/tests/fault_nomem.rbc
+run
+assert_icons 1 0
+assert_display 3878375B37

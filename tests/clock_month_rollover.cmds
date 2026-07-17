@@ -1,3 +1,6 @@
+# --- prologue: the scripted face is the clock now (interim I1) ---
+push_file build/face.rbc
+run
 # month boundary: Jan 31 23:59:55 + 5s -> Feb 1 (clock.c normalize)
 set_time 2026 1 31 23 59 55
 wait 5000

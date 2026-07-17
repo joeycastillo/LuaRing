@@ -74,7 +74,7 @@ TARGET_SRCS := \
   Firmware_src/sdk/app_modules/src/app_custs/app_customs.c \
   Firmware_src/sdk/app_modules/src/app_custs/app_customs_common.c \
   Firmware_src/sdk/app_modules/src/app_custs/app_customs_task.c \
-  src/guest/face.c \
+  src/supervisor/shell.c \
   src/supervisor/clock.c \
   src/supervisor/font.c \
   src/supervisor/gesture.c \

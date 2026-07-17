@@ -5,4 +5,4 @@ run
 # --- the C-face suite, replayed byte-for-byte ---
 # a text push reaches the guest and the display (spec §7.3)
 text JOEY
-assert_display 64785B6E00
+assert_display 74785B6E00

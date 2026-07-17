@@ -6,4 +6,4 @@ touch
 assert_power off
 start
 assert_power on
-assert_display 7777007777
+assert_display 185B3F7C6E

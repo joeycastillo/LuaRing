@@ -73,6 +73,8 @@ typedef struct vm {
     // read-only views into the blob
     const uint8_t *code;
     const uint8_t *pool;
+    const uint8_t *lines;      // pc->line pairs (u16 off, u16 line), sorted
+    uint16_t line_count;
     uint16_t code_len, pool_len;
     uint16_t const_off[VM_CONSTS_MAX];   // entry offsets into pool
     uint16_t const_count;
@@ -107,5 +109,6 @@ vm_result_t vm_run(vm_t *vm, unsigned budget, uint32_t now_ms, uint32_t *out_wak
 
 uint32_t vm_fault_pc(const vm_t *vm);
 int      vm_fault_kind(const vm_t *vm);
+uint16_t vm_fault_line(const vm_t *vm);   // source line of the fault; 0 = unknown
 
 #endif

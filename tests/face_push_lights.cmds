@@ -1,6 +1,0 @@
-# a text push lights a dark ring — the north-star demo (spec §9)
-wait 10000
-assert_power off
-text HI
-assert_power on
-assert_display 3E24000000

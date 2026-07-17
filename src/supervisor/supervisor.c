@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include "api/sr08_script_api.h"
 #include "hal/sr08_hal.h"
 #include "supervisor/clock.h"
@@ -5,6 +7,7 @@
 #include "supervisor/guest.h"
 #include "supervisor/loader.h"
 #include "supervisor/script_api_sup.h"
+#include "supervisor/shell.h"
 #include "supervisor/supervisor.h"
 #include "supervisor/vm_guest.h"
 #include "vm/rbc.h"   // rbc_crc32 for supervisor_stage_blob
@@ -14,12 +17,53 @@ static uint32_t wake_at_ms;
 static bool     wake_event_only;
 static bool     running;   // stop/start verbs (D17's BLE half, 3b)
 
-// The guest selector (Phase 5): the face is the boot default; `run`
-// swaps in the VM. The scheduler below only ever sees the vtable.
-const guest_vtable_t FACE_GUEST = { guest_init, guest_step };
-static const guest_vtable_t *active_guest = &FACE_GUEST;
+// The guest selector (Phase 5; rewired at the interim): the idle shell
+// is the boot default; `run` (or the shell's modal) swaps in the VM.
+// The scheduler below only ever sees the vtable.
+static const guest_vtable_t *active_guest = &SHELL_GUEST;
 
 const guest_vtable_t *supervisor_active_guest(void) { return active_guest; }
+
+// -- Supervisor status (interim I3): one struct, one writer, one dot. --
+
+static struct { char text[6]; sr08_light_t light; uint16_t line; } status;
+
+void supervisor_status_set(const char *text, sr08_light_t light)
+{
+    strncpy(status.text, text, sizeof status.text - 1);
+    status.text[sizeof status.text - 1] = '\0';
+    status.light = light;
+    status.line = 0;
+    // One dot, ever: the tri-state makes both-lit unrepresentable.
+    sr08_icons_write(light == SR08_LIGHT_FAULT, light == SR08_LIGHT_OK);
+}
+
+void         supervisor_status_line_set(uint16_t line) { status.line = line; }
+const char  *supervisor_status_text(void)  { return status.text; }
+sr08_light_t supervisor_status_light(void) { return status.light; }
+uint16_t     supervisor_status_line(void)  { return status.line; }
+
+// The display vocabulary for the trap kinds (interim §3): the red dot
+// says "fault", so the names spend their glyphs on the cause. The
+// console's `status` verb keeps the numeric kind + pc for diagnosis.
+static const char *trap_name(int kind)
+{
+    switch (kind) {
+    case VM_TRAP_DIV0:      return "div0";
+    case VM_TRAP_TYPE:      return "Etype";
+    case VM_TRAP_CALLDEPTH: return "DEPTH";
+    case VM_TRAP_STACK:     return "STACK";
+    case VM_TRAP_SCRATCH:   return "NOMEM";
+    case VM_TRAP_SYSCALL:   return "Esys";
+    case VM_TRAP_PC:        return "PCErr";
+    case VM_TRAP_BADOP:     return "BADOP";
+    case VM_TRAP_OPERAND:   return "TRUNC";
+    case VM_TRAP_CONST:     return "C_OOR";
+    case VM_TRAP_GLOBAL:    return "G_OOR";
+    case VM_TRAP_LOCAL:     return "L_OOR";
+    default:                return "Efalt";
+    }
+}
 
 static void schedule(uint32_t r)
 {
@@ -45,22 +89,33 @@ static bool deadline_due(void)
 static void pump_guest(void)
 {
     schedule(active_guest->step());
+
+    if (active_guest == &SHELL_GUEST) {
+        // The modal's deferred handoff (interim §2): the confirming tap
+        // parked a request; act on it now that the step has returned.
+        if (shell_take_rerun() && vm_guest_ready()) {
+            supervisor_status_set("run", SR08_LIGHT_NONE);
+            supervisor_set_guest(&VM_GUEST);
+        }
+        return;
+    }
     if (active_guest != &VM_GUEST) return;
+
     vm_result_t r = vm_guest_last_result();
     if (r == VM_EXITED) {
-        sr08_icons_write(false, true);
-        script_show_text("DONE");
-        supervisor_set_guest(&FACE_GUEST);
+        supervisor_status_set("done", SR08_LIGHT_OK);
+        supervisor_set_guest(&SHELL_GUEST);   // its init shows the news
     } else if (r == VM_FAULT) {
-        sr08_icons_write(true, false);
-        sr08_display_power(true);   // the signal must be visible
-        script_show_text("ERR");
+        supervisor_status_set(trap_name(vm_guest_fault_kind()), SR08_LIGHT_FAULT);
+        supervisor_status_line_set(vm_guest_fault_line());
+        supervisor_set_guest(&SHELL_GUEST);   // the shell displays the fault
     }
 }
 
 void supervisor_init(void)
 {
     running = true;
+    supervisor_status_set("READY", SR08_LIGHT_OK);   // nothing loaded, nothing ran
     sr08_display_power(true);   // panel policy is the supervisor's
     gesture_init();
     clock_init();
@@ -105,7 +160,7 @@ bool supervisor_stage_blob(const uint8_t *blob, uint32_t len, const char **err)
     size_t staged_len;
 
     if (active_guest == &VM_GUEST)
-        supervisor_set_guest(&FACE_GUEST);
+        supervisor_set_guest(&SHELL_GUEST);
     if (!loader_begin(len) || !loader_chunk(blob, len) ||
         !loader_end(rbc_crc32(blob, len), &staged, &staged_len)) {
         *err = "staging failed (size)";
@@ -147,8 +202,10 @@ void supervisor_step(void)
         while (gesture_poll(&pending)) {}
         sapi_drain_gestures();
         sr08_display_power(true);
-        if (active_guest != &FACE_GUEST) {
-            supervisor_set_guest(&FACE_GUEST);
+        if (active_guest != &SHELL_GUEST) {
+            // Stopping a running script by hand is a normal exit (I4).
+            supervisor_status_set("quit", SR08_LIGHT_OK);
+            supervisor_set_guest(&SHELL_GUEST);
         } else {
             active_guest->init();
             pump_guest();

@@ -1,0 +1,13 @@
+# long-press opens run ?; long-press backs out; tap in the modal runs the
+# staged blob (deferred handoff -- the swap happens after the step)
+push_file build/tests/show_hi.rbc
+touch 700
+assert_display 187038001D
+touch 700
+assert_display 185B3F7C6E
+touch 700
+assert_display 187038001D
+touch
+assert_display 3A10000000
+assert_icons 0 0
+status

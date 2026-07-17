@@ -15,13 +15,13 @@ clk
 wait 400
 clk
 # invariant 3: the 5 s abort hold takes the ring back from ANY guest --
-# still held, the face is back, powered, on TIME (like abort_once)
+# still held, the shell is back showing quit + green (a normal exit, I4)
 touch_down
 wait 5000
-assert_display 7777007777
+assert_display 2F70105A00
+assert_icons 0 1
 assert_power on
-status
-# release: the hold reads as a long-tap to the restored face (off), the
-# bytes stay -- exactly the C-face behavior after an abort hold
 touch_up
-assert_display 7777007777
+# release: the hold reads as a long-tap to the shell -- with a blob
+# staged that opens the run ? modal, which is fine; the status stays quit
+status

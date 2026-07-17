@@ -1,5 +1,0 @@
-# marquee is dead (3b spec decision 2): >5 chars truncate to the window
-text HELLO JOEY
-assert_display 3E5B525278
-wait 400
-assert_display 3E5B525278

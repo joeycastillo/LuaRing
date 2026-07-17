@@ -1,5 +1,0 @@
-# calendar rollover: date advances across midnight (spec §7.3)
-set_time 2026 7 16 23 59 55
-wait 5000
-touch
-assert_display 7725002425

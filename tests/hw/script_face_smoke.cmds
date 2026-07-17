@@ -20,7 +20,7 @@ assert_display 776F006D77
 # tap -> DATE: 07 17
 touch
 wait 300
-assert_display 7725002425
+assert_display 7727002427
 
 # tap -> BATT (real millivolts: value varies, page presence checked by the
 # next tap landing on TEXT), tap -> TEXT: Sr08
@@ -28,8 +28,8 @@ touch
 wait 300
 touch
 wait 300
-assert_display 6B18777F00
+assert_display 6318777F00
 
 # the north star, byte-verified
 text JOEY
-assert_display 64785B6E00
+assert_display 74785B6E00

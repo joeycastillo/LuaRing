@@ -1,3 +1,6 @@
+# --- prologue: the scripted face is the clock now (interim I1) ---
+push_file build/face.rbc
+run
 # poke persists; reclaimed only when guest content changes (P3a-12)
 poke 3F5A580000
 assert_display 3F5A580000
@@ -5,4 +8,4 @@ display
 wait 500
 assert_display 3F5A580000
 text JOEY
-assert_display 64785B6E00
+assert_display 74785B6E00

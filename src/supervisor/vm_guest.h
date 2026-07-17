@@ -22,6 +22,7 @@ bool vm_guest_load(const uint8_t *blob, size_t len, const char **err);
 vm_result_t vm_guest_last_result(void);
 uint32_t    vm_guest_fault_pc(void);
 int         vm_guest_fault_kind(void);
-bool        vm_guest_ready(void);   // a validated blob is mounted
+uint16_t    vm_guest_fault_line(void);   // 0 = unknown
+bool        vm_guest_ready(void);        // a validated blob is mounted
 
 #endif

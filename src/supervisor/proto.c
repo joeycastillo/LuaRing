@@ -212,20 +212,35 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
             snprintf(reply, cap, "ERR run: no blob staged");
             return;
         }
-        sr08_icons_write(false, false);   // fresh run, fresh signals
+        supervisor_status_set("run", SR08_LIGHT_NONE);   // fresh run, fresh signals
         supervisor_set_guest(&VM_GUEST);
         if (!supervisor_running()) supervisor_start();
         snprintf(reply, cap, "OK run");
 
     } else if (strcmp(verb, "status") == 0) {
+        static const char *lights[] = { "none", "ok", "fault" };
         if (supervisor_active_guest() != &VM_GUEST) {
-            snprintf(reply, cap, "OK status guest=face");
+            if (supervisor_status_light() == SR08_LIGHT_FAULT) {
+                // The fault parked the VM and returned to the shell; the
+                // diagnosis must survive the trip (interim §4).
+                snprintf(reply, cap,
+                         "OK status guest=shell text=%s light=fault kind=%d pc=%u line=%u",
+                         supervisor_status_text(), vm_guest_fault_kind(),
+                         (unsigned)vm_guest_fault_pc(),
+                         (unsigned)supervisor_status_line());
+            } else {
+                snprintf(reply, cap, "OK status guest=shell text=%s light=%s",
+                         supervisor_status_text(), lights[supervisor_status_light()]);
+            }
         } else {
             vm_result_t r = vm_guest_last_result();
             static const char *names[] = { "sleep", "slice", "exited", "fault" };
-            snprintf(reply, cap, "OK status guest=vm result=%s kind=%d pc=%u",
+            snprintf(reply, cap,
+                     "OK status guest=vm text=%s light=%s result=%s kind=%d pc=%u line=%u",
+                     supervisor_status_text(), lights[supervisor_status_light()],
                      names[r], vm_guest_fault_kind(),
-                     (unsigned)vm_guest_fault_pc());
+                     (unsigned)vm_guest_fault_pc(),
+                     (unsigned)supervisor_status_line());
         }
 
     } else if (strcmp(verb, "clk") == 0) {

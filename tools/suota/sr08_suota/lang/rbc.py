@@ -52,8 +52,13 @@ def opcode(name):
     return OPS[name][0]
 
 
-def pack(globals_count, max_stack, pool_bytes, code):
-    body = bytes(pool_bytes) + bytes(code)
+def pack(globals_count, max_stack, pool_bytes, code, lines=()):
+    """lines: sorted (code_off, source_line) pairs — the pc->line table,
+    mandatory in the format (0 pairs legal), sitting between pool and code."""
+    table = struct.pack("<H", len(lines))
+    for off, ln in lines:
+        table += struct.pack("<HH", off, ln)
+    body = bytes(pool_bytes) + table + bytes(code)
     crc = zlib.crc32(body) & 0xFFFFFFFF
     header = MAGIC + struct.pack(
         "<BBHHHHI", VERSION, 0, globals_count, max_stack,
@@ -93,18 +98,35 @@ def _count_pool(pool_bytes):
 
 
 def _split(blob):
+    """-> (pool, line_pairs, code): walk the pool by the header's count,
+    then the line table; code is the remainder (must be code_len)."""
     assert blob[:4] == MAGIC, "bad magic"
-    (version, _flags, _globals, _maxstk, code_len, _nconst, _crc) = \
+    (version, _flags, _globals, _maxstk, code_len, nconst, _crc) = \
         struct.unpack_from("<BBHHHHI", blob, 4)
     assert version == VERSION, "bad version"
-    pool = blob[HEADER_SIZE:len(blob) - code_len]
-    code = blob[len(blob) - code_len:]
-    return pool, code
+    body = blob[HEADER_SIZE:]
+    i = 0
+    for _ in range(nconst):
+        tag = body[i]
+        i += 1
+        if tag == CONST_INT:
+            i += 4
+        else:
+            (n,) = struct.unpack_from("<H", body, i)
+            i += 2 + n
+    pool = body[:i]
+    (npairs,) = struct.unpack_from("<H", body, i)
+    i += 2
+    pairs = [struct.unpack_from("<HH", body, i + 4 * k) for k in range(npairs)]
+    i += 4 * npairs
+    code = body[i:]
+    assert len(code) == code_len, "layout mismatch"
+    return pool, pairs, code
 
 
 def pool_entries(blob):
     """Decode the constant pool: [('int', i32) | ('str', str), ...]."""
-    pool, _ = _split(blob)
+    pool, _, _ = _split(blob)
     out = []
     i = 0
     while i < len(pool):
@@ -121,8 +143,14 @@ def pool_entries(blob):
     return out
 
 
+def line_entries(blob):
+    """The pc->line table: [(code_off, source_line), ...] as emitted."""
+    _, pairs, _ = _split(blob)
+    return pairs
+
+
 def _walk(blob):
-    _, code = _split(blob)
+    _, _, code = _split(blob)
     i = 0
     while i < len(code):
         off = i
