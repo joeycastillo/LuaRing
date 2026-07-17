@@ -514,12 +514,112 @@ static void test_syscalls(void)
     printf("vm_test: syscalls - sleep suspend/resume, show, time, gesture, text, len/sub, scratch\n");
 }
 
+// ---------------------------------------------------------------- adversarial
+
+// Every malformed blob must FAULT with the expected kind — never escape.
+// (An actual escape would also trip ASan/UBSan, which are on in this build.)
+static void expect_fault(const uint8_t *code, size_t code_len,
+                         const uint8_t *pool, size_t pool_len, uint16_t nconst,
+                         int kind, const char *what)
+{
+    vm_t vm;
+    const char *err;
+    uint8_t blob[256];
+    uint32_t wake;
+    size_t n = build(blob, code, (uint16_t)code_len, 2, 8, pool, pool_len, nconst);
+    assert(vm_load(&vm, blob, n, &err));
+    vm_result_t r = vm_run(&vm, 1000, 0, &wake);
+    if (r != VM_FAULT || vm_fault_kind(&vm) != kind) {
+        fprintf(stderr, "adversarial '%s': result %d kind %d (wanted FAULT kind %d)\n",
+                what, (int)r, vm_fault_kind(&vm), kind);
+        assert(0);
+    }
+}
+
+static void test_adversarial(void)
+{
+    {   // PUSH_CONST index past the pool
+        uint8_t pool[] = { RBC_CONST_INT, 1, 0, 0, 0 };
+        uint8_t code[] = { OP_PUSH_CONST, 9, 0, OP_HALT };
+        expect_fault(code, sizeof code, pool, sizeof pool, 1, VM_TRAP_CONST, "const index");
+    }
+    {   // LOAD_GLOBAL past globals_count (2)
+        uint8_t code[] = { OP_LOAD_GLOBAL, 5, 0, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_GLOBAL, "global slot");
+    }
+    {   // JMP past code_len
+        uint8_t code[] = { OP_JMP, 0xFF, 0x7F, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_PC, "jump target");
+    }
+    {   // STORE_LOCAL with no frame at all
+        uint8_t code[] = { OP_PUSH_I8, 1, OP_STORE_LOCAL, 0, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_LOCAL, "local, no frame");
+    }
+    {   // LOAD_LOCAL slot past VM_LOCALS_MAX inside a real frame
+        uint8_t code[] = { OP_CALL_FN, 4, 0, 0,
+                           OP_LOAD_LOCAL, VM_LOCALS_MAX, OP_RET };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_LOCAL, "local slot cap");
+    }
+    {   // ADD on a string
+        uint8_t pool[] = { RBC_CONST_STR, 1, 0, 'X' };
+        uint8_t code[] = { OP_PUSH_I8, 1, OP_PUSH_CONST, 0, 0, OP_ADD, OP_HALT };
+        expect_fault(code, sizeof code, pool, sizeof pool, 1, VM_TRAP_TYPE, "add str");
+    }
+    {   // operand truncated at end of code
+        uint8_t code[] = { OP_PUSH_I8, 1, OP_STORE_GLOBAL, 0 };  // u16 cut short
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_OPERAND, "truncated operand");
+    }
+    {   // CALL_FN to an out-of-range offset
+        uint8_t code[] = { OP_CALL_FN, 0xFF, 0x7F, 0, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_PC, "call target");
+    }
+    {   // CALL_FN asking for more args than a frame can hold
+        uint8_t code[] = { OP_CALL_FN, 0, 0, VM_LOCALS_MAX + 1, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_CALLDEPTH, "argc cap");
+    }
+    {   // POP on an empty stack
+        uint8_t code[] = { OP_POP, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_STACK, "pop empty");
+    }
+    {   // a callee popping through its frame floor into the caller's stack
+        uint8_t code[] = { OP_PUSH_I8, 7,          // caller's value
+                           OP_CALL_FN, 6, 0, 0,    // argc 0: floor above the 7
+                           OP_POP, OP_RET };       // callee pops the caller's 7
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_STACK, "frame floor");
+    }
+    {   // unknown opcode
+        uint8_t code[] = { 0xEE, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_BADOP, "bad opcode");
+    }
+    {   // syscall index past the table
+        uint8_t code[] = { OP_SYSCALL, RBC_SYS_COUNT, 0, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_SYSCALL, "syscall index");
+    }
+    {   // syscall with the wrong argc
+        uint8_t code[] = { OP_SYSCALL, RBC_SYS_MILLIS, 2, OP_HALT };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_SYSCALL, "syscall argc");
+    }
+    {   // sub with a negative count
+        uint8_t pool[] = { RBC_CONST_STR, 2, 0, 'A', 'B' };
+        uint8_t code[] = { OP_PUSH_CONST, 0, 0, OP_PUSH_I8, 0, OP_PUSH_I8, (uint8_t)-1,
+                           OP_SYSCALL, RBC_SYS_SUB, 3, OP_HALT };
+        expect_fault(code, sizeof code, pool, sizeof pool, 1, VM_TRAP_TYPE, "sub negative");
+    }
+    {   // running off the end of code (no HALT)
+        uint8_t code[] = { OP_PUSH_I8, 1, OP_POP };
+        expect_fault(code, sizeof code, NULL, 0, 0, VM_TRAP_PC, "pc off the end");
+    }
+
+    printf("vm_test: adversarial - every malformed blob faults, none escapes\n");
+}
+
 int main(void)
 {
     test_loader();
     test_dispatch();
     test_frames();
     test_syscalls();
+    test_adversarial();
     printf("vm_test: all green\n");
     return 0;
 }
