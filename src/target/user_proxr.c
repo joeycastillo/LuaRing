@@ -100,19 +100,28 @@ static void supervisor_arm_cb(void)
     sr08_hal_init();
     sr08_ring_touch_bootstrap();
     supervisor_init();
-    app_easy_timer(6000, healthy_cb);   // 60 s in 10 ms units
     arch_printf("supervisor armed\r\n");
 }
 
 void user_app_on_set_dev_config_complete(void)
 {
     default_app_on_set_dev_config_complete();   // the advertising chain starts here
+
+    // The healthy timer is UNCONDITIONAL: "60 s of clean uptime means this
+    // boot wasn't a crash loop" holds whether or not the supervisor armed.
+    // Scheduling it inside the arm path deadlocked the tripped state: no
+    // supervisor -> no healthy timer, no console -> no breaker_clear, and
+    // retained RAM survives both watchdog resets and SUOTA reflashes -- a
+    // tripped ring could never heal short of battery death. Now it heals
+    // after one quiet minute, and the next boot is a normal one.
+    app_easy_timer(6000, healthy_cb);   // 60 s in 10 ms units
+
     if (!sr08_ring_breaker_tripped())
         app_easy_timer(200, supervisor_arm_cb); // 2 s: the radio comes first
     else
         arch_printf("breaker tripped: supervisor NOT armed\r\n");
-    // Breaker tripped -> a plain advertising ring; SUOTA and the 60 s healthy
-    // timer of a clean boot are the ways back in (the console is skipped too).
+    // Breaker tripped -> a plain advertising ring; SUOTA stays served, and
+    // the healthy timer above un-trips it for the boot after next.
 }
 
 // ------------------------------------------------------- console service --
