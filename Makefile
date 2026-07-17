@@ -4,6 +4,7 @@ SANFLAGS := -fsanitize=address,undefined
 
 CORE_SRCS := $(wildcard src/supervisor/*.c)
 GUEST_SRCS := $(wildcard src/guest/*.c)
+VM_SRCS   := $(wildcard src/vm/*.c)
 SIM_SRCS  := $(wildcard src/emulator/*.c)
 RING_SRCS :=   # empty until Phase 0 / 3b
 
@@ -15,11 +16,16 @@ BIN  := build/sr08emu
 
 all: $(BIN)
 
-$(BIN): $(CORE_SRCS) $(GUEST_SRCS) $(SIM_SRCS) $(HDRS) Makefile
+$(BIN): $(CORE_SRCS) $(GUEST_SRCS) $(VM_SRCS) $(SIM_SRCS) $(HDRS) Makefile
 	@mkdir -p build
-	$(CC) $(CFLAGS) $(SANFLAGS) -o $@ $(CORE_SRCS) $(GUEST_SRCS) $(SIM_SRCS)
+	$(CC) $(CFLAGS) $(SANFLAGS) -o $@ $(CORE_SRCS) $(GUEST_SRCS) $(VM_SRCS) $(SIM_SRCS)
 
-test: $(BIN) test-tools
+build/vm_test: tests/vm_test.c $(VM_SRCS) $(HDRS) Makefile
+	@mkdir -p build
+	$(CC) $(CFLAGS) $(SANFLAGS) -o $@ tests/vm_test.c $(VM_SRCS)
+
+test: $(BIN) build/vm_test test-tools
+	@./build/vm_test
 	@fail=0; \
 	for t in tests/*.cmds; do \
 		if $(BIN) < $$t >/dev/null 2>&1; then echo "PASS $$t"; \
