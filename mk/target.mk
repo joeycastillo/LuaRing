@@ -1,6 +1,6 @@
-# Phase 0 -- cross-build ATC's prox_reporter firmware for the SR08 ring.
-# Recipe extracted from the Eclipse .cproject (DA14585 configuration);
-# see docs/build-toolchain.md. Usage: make target | make ota  [LTO=0]
+# Cross-build of the SR08 target firmware (recipe from Phase 0, sources
+# restructured to src/target/ in Phase 1b; see docs/build-toolchain.md).
+# Usage: make target | make ota  [LTO=0]
 
 TCROSS   := arm-none-eabi-
 TCC      := $(TCROSS)gcc
@@ -8,7 +8,6 @@ TOBJCOPY := $(TCROSS)objcopy
 TSIZE    := $(TCROSS)size
 
 FW       := Firmware_src
-TPROJ    := $(FW)/projects/target_apps/ble_examples/prox_reporter
 TBUILD   := build/target
 
 # The whole image budget: code + data, copied into SysRAM at boot. No XIP.
@@ -20,8 +19,8 @@ VM_RESERVE  ?= 0
 # misbehaves with the SDK (any use must be documented in docs/build-toolchain.md).
 LTO ?= 1
 
-include mk/generated/target-sources.mk
-include mk/generated/target-includes.mk
+include mk/target-sources.mk
+include mk/target-includes.mk
 
 TLDSCRIPT := $(TBUILD)/ldscript_DA14585_586.lds
 
@@ -31,9 +30,9 @@ TOPTFLAGS  := -Os -g3 $(if $(filter 1,$(LTO)),-flto)
 TCFLAGS := $(TARCHFLAGS) $(TOPTFLAGS) -std=c99 -Wall -fmessage-length=0 \
   -ffunction-sections -fdata-sections -MMD -MP \
   $(addprefix -I,$(TARGET_INCS)) \
-  -include $(TPROJ)/src/config/da1458x_config_basic.h \
-  -include $(TPROJ)/src/config/da1458x_config_advanced.h \
-  -include $(TPROJ)/src/config/user_config.h
+  -include src/target/config/da1458x_config_basic.h \
+  -include src/target/config/da1458x_config_advanced.h \
+  -include src/target/config/user_config.h
 
 TASFLAGS := $(TARCHFLAGS) -g3 -x assembler-with-cpp
 
@@ -56,7 +55,7 @@ target-objs: $(TOBJS)
 
 $(TLDSCRIPT): $(FW)/sdk/common_project_files/ldscripts/ldscript_DA14585_586.lds.S
 	@mkdir -p $(dir $@)
-	$(TCC) -I $(TPROJ)/src/config -I $(FW)/sdk/common_project_files -E -P -c $< -o $@
+	$(TCC) -I src/target/config -I $(FW)/sdk/common_project_files -E -P -c $< -o $@
 
 $(TBUILD)/obj/%.o: %.c
 	@mkdir -p $(dir $@)
