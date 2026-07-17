@@ -24,4 +24,8 @@ void sr08_ring_touch_bootstrap(void);
 // timer0 scan-clock setup; periph_init re-runs it after peripheral power-up.
 void start_refresh_timer(void);
 
+// Bench diagnostic (3b clock investigation): the raw BLE slot clock, for
+// the ring-only clk verb. Remove when the clock is verified across sleep.
+uint32_t sr08_ring_raw_slots(void);
+
 #endif

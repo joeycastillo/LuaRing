@@ -196,15 +196,16 @@ uint32_t sr08_now_ms(void)
 // ----------------------------------------------------------------- touch --
 
 #define TOUCH_QUEUE_CAP 8u
-static sr08_touch_event_t tq[TOUCH_QUEUE_CAP];
-static volatile unsigned  tq_head, tq_len;   // SPSC: ISR produces, pump consumes
+static bool               tq_down[TOUCH_QUEUE_CAP];   // direction only in the ISR --
+static volatile unsigned  tq_head, tq_len;            // NO clock reads at wake time:
+                                                      // lld reads from the wkupct ISR
+                                                      // mid-wake poison the accumulator
+                                                      // (bench 2026-07-16, the +5:08 bug)
 
 static void touch_enqueue(bool down)
 {
     if (tq_len == TOUCH_QUEUE_CAP) return;   // full: drop (human-rate input)
-    unsigned tail = (tq_head + tq_len) % TOUCH_QUEUE_CAP;
-    tq[tail].down  = down;
-    tq[tail].at_ms = sr08_now_ms();
+    tq_down[(tq_head + tq_len) % TOUCH_QUEUE_CAP] = down;
     tq_len++;
 }
 
@@ -213,12 +214,16 @@ bool sr08_poll_touch_event(sr08_touch_event_t *out)
     bool got = false;
     GLOBAL_INT_DISABLE();
     if (tq_len != 0) {
-        *out = tq[tq_head];
+        out->down = tq_down[tq_head];
         tq_head = (tq_head + 1u) % TOUCH_QUEUE_CAP;
         tq_len--;
         got = true;
     }
     GLOBAL_INT_RESTORE();
+    if (got)
+        out->at_ms = sr08_now_ms();   // stamped at dequeue, in pump context, chip
+                                      // fully awake; ~10ms accuracy is plenty for
+                                      // the 600/5000ms gesture thresholds
     return got;
 }
 
@@ -228,6 +233,9 @@ void sr08_touch_inject(bool down)
     touch_enqueue(down);
     GLOBAL_INT_RESTORE();
 }
+
+// Ring-only diagnostics for the clk verb (temporary, 3b bench).
+uint32_t sr08_ring_raw_slots(void) { return lld_evt_time_get(); }
 
 // ATC's sleep-resume helper, verbatim (pre-3b user_proxr.c).
 static void resume_from_sleep(void)
