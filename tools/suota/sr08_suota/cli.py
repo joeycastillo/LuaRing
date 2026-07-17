@@ -113,10 +113,13 @@ def main(argv=None) -> int:
     pp.add_argument("--device", help="device name substring or UUID (default: the single SR08 in range)")
     pp.add_argument("--bank", choices=["oldest", "1", "2"], default="oldest", help="image bank (default oldest)")
     pp.add_argument("--block-size", type=int, default=240, help="SUOTA block size, 1-240 (default 240)")
-    pp.add_argument("--chunk-delay-ms", type=int, default=0, help="pacing delay after each chunk write (default 0)")
+    pp.add_argument("--chunk-delay-ms", type=int, default=20,
+                    help="pacing delay after each chunk write (default 20; 0 disables and can overrun the receiver)")
     pp.add_argument("--force-chunk-20", action="store_true", help="use the iOS app's conservative 20-byte chunks")
     pp.add_argument("--retries", type=int, default=0, help="full-transfer reattempts after failure (default 0)")
-    pp.add_argument("--strict-crc", action="store_true", help="treat the end-of-image CRC_ERR as failure (non-SR08 targets)")
+    pp.add_argument("--ignore-crc-error", action="store_true",
+                    help="reboot even if the image-end verdict includes CRC_ERR (DANGEROUS: a corrupt bank + "
+                         "reboot is how rings land in factory test mode)")
     pp.add_argument("--no-reboot", action="store_true", help="do not send REBOOT after a successful transfer")
     pp.add_argument("--timeout", type=float, default=30.0, help="per-status-wait timeout in seconds (default 30)")
     pp.add_argument("--force", action="store_true", help="flash despite image-validation failures (never skips confirmation)")

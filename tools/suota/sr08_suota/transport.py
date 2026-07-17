@@ -153,6 +153,29 @@ class SuotaSession:
             if protocol.is_error(code):
                 raise PushError(f"ring reported {protocol.decode_status(code)}")
 
+    def drain_stale(self, log) -> list:
+        """Empty the queue without raising - mid-transfer notifications must not
+        pollute the image-end verdict. Each was already logged on arrival."""
+        stale = []
+        while not self.statuses.empty():
+            stale.append(self.statuses.get_nowait())
+        if stale:
+            log.info("drained %d stale status notification(s) before IMG_END: %s",
+                     len(stale), ", ".join(protocol.decode_status(c) for c in stale))
+        return stale
+
+    async def collect_finals(self, timeout: float, settle: float = 1.5) -> list:
+        """Statuses in response to IMG_END: wait for the first, then keep
+        collecting until the ring goes quiet for `settle` seconds. The stock
+        receiver can emit several notifications around image end; the verdict
+        must consider all of them, not the first queued."""
+        finals = [await self.next_status(timeout)]
+        while True:
+            try:
+                finals.append(await asyncio.wait_for(self.statuses.get(), settle))
+            except asyncio.TimeoutError:
+                return finals
+
 
 async def _read_patch_data_char_size(client: BleakClient, log):
     """SUOTA 1.3 rings advertise their PATCH_DATA write capacity; honor it if present."""
@@ -252,17 +275,35 @@ async def _push_once(image_data: bytes, opts, log, attempt: int, device=None) ->
                      index + 1, len(blocks), offset, len(block),
                      100.0 * done / len(image_data), time.monotonic() - started)
 
+        session.drain_stale(log)
         await session.write_ctrl(protocol.MEM_DEV_UUID, protocol.command_word(protocol.CMD_IMG_END))
-        final = await session.next_status(opts.timeout)
-        if final == protocol.STATUS_CMP_OK:
-            log.info("final status CMP_OK - image accepted (and the CRC-quirk question is answered: the ring says OK)")
-        elif final == protocol.STATUS_CRC_ERR and not opts.strict_crc:
-            log.warning("final status CRC_ERR - the known SR08 quirk; treating as success (--strict-crc to fail instead)")
-        else:
-            raise PushError(f"final status {protocol.decode_status(final)}")
+        finals = await session.collect_finals(opts.timeout)
+        sequence = ", ".join(protocol.decode_status(f) for f in finals)
+        log.info("image-end status sequence: %s", sequence)
+
+        crc_err = protocol.STATUS_CRC_ERR in finals
+        other_errors = [f for f in finals if protocol.is_error(f) and f != protocol.STATUS_CRC_ERR]
+        cmp_ok = protocol.STATUS_CMP_OK in finals
+        if other_errors:
+            raise PushError(f"image-end verdict: {sequence} - NOT rebooting; the running firmware is untouched")
+        if crc_err and not opts.ignore_crc_error:
+            raise PushError(
+                f"image-end verdict: {sequence} - the receiver flagged CRC_ERR, so the bank contents are suspect. "
+                "NOT rebooting; the running firmware is untouched. A corrupt bank + reboot is how rings land in "
+                "factory test mode. If you have independent reason to trust this transfer, rerun with --ignore-crc-error."
+            )
+        if not cmp_ok:
+            raise PushError(f"image-end verdict: {sequence} - no CMP_OK seen; NOT rebooting")
+        if crc_err:
+            log.warning("CRC_ERR alongside CMP_OK - proceeding on --ignore-crc-error")
+        log.info("image-end verdict: accepted (%s)", sequence)
         completed = True
 
         if not opts.no_reboot:
+            # Let the receiver finish any in-flight flash writes before resetting;
+            # an instant reboot after the last status is a suspect in the
+            # 2026-07-16 test-mode reentry (hardware-reference section 7a).
+            await asyncio.sleep(2.0)
             log.info("sending REBOOT (the ring disconnects, then resets)")
             rebooting = True
             try:
@@ -274,7 +315,7 @@ async def _push_once(image_data: bytes, opts, log, attempt: int, device=None) ->
             "blocks": len(blocks),
             "bytes": len(image_data),
             "seconds": time.monotonic() - started,
-            "final": protocol.decode_status(final),
+            "final": sequence,
             "attempt": attempt,
         }
     except asyncio.CancelledError:
