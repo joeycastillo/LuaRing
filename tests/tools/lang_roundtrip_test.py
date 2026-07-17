@@ -40,6 +40,12 @@ PROGRAMS = [
     "  off = (off + 1) % n\n"
     "  sleep(400)\n"
     "end\n",
+    # the i2c arc: the three builtins round-trip the C loader
+    "local v = i2c_read(0x18, 0x0F)\n"
+    "if v < 0 then show(\"noacc\") end\n"
+    "local ok = i2c_write(0x18, 0x20, 0x47)\n"
+    "if not ok then show(\"nowr\") end\n"
+    "local d = p30()\n",
 ]
 
 for i, src in enumerate(PROGRAMS):

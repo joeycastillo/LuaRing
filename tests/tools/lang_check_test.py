@@ -99,4 +99,19 @@ analyze("local a, b = 1, 2\na, b = b, a")
 # predefined consts resolve
 analyze("local x = NONE + TAP + LONG_TAP\nlocal e = FOREVER")
 
+# --- i2c builtins (the i2c arc): arity, shadowing, literal ranges ---
+errors("local v = i2c_read(0x18)", "takes 2 arguments")
+errors("local ok = i2c_write(0x18, 0x20)", "takes 3 arguments")
+errors("local p = p30(1)", "takes 0 arguments")
+errors("local i2c_read = 1", "shadows a builtin")
+errors("local v = i2c_read(0x80, 0)", "out of range")     # addr > 127
+errors("local v = i2c_read(0x18, 256)", "out of range")   # reg > 255
+errors("local ok = i2c_write(0x18, 0x20, 300)", "out of range")
+
+# accepted: in-range literals and computed args (runtime's job to trap).
+analyze("local v = i2c_read(0x18, 0x0F)")
+analyze("local ok = i2c_write(0x18, 0x20, 0x57)")
+analyze("local d = p30()")
+analyze("local a = 24\nlocal v = i2c_read(a, 15)")
+
 print("lang_check_test: subset boundary + scopes green")
