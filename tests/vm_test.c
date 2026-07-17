@@ -6,6 +6,8 @@
 #include "vm/vm.h"
 #include "vm/rbc.h"
 #include "api/sr08_script_api.h"   // GUEST_WAKE_ON_EVENT, gesture values
+#include "supervisor/loader.h"
+#include "supervisor/vm_guest.h"
 
 // ---------------------------------------------------------------- helpers
 
@@ -613,6 +615,67 @@ static void test_adversarial(void)
     printf("vm_test: adversarial - every malformed blob faults, none escapes\n");
 }
 
+// ---------------------------------------------------------------- guest
+
+static void test_guest(void)
+{
+    // A blob that shows "HI" then sleep(FOREVER), staged through the
+    // loader in two chunks, mounted as the VM guest, driven by step().
+    uint8_t pool[] = { RBC_CONST_STR, 2, 0, 'H', 'I' };
+    uint8_t code[] = {
+        OP_PUSH_CONST, 0, 0,
+        OP_SYSCALL, RBC_SYS_SHOW, 1,
+        OP_PUSH_CONST, 1, 0,
+        OP_SYSCALL, RBC_SYS_SLEEP, 1,
+        OP_HALT,
+    };
+    uint8_t forever[] = { RBC_CONST_INT, 0xFF, 0xFF, 0xFF, 0xFF };
+    uint8_t both[sizeof pool + sizeof forever];
+    memcpy(both, pool, sizeof pool);
+    memcpy(both + sizeof pool, forever, sizeof forever);
+    uint8_t blob[128];
+    size_t n = build(blob, code, sizeof code, 0, 4, both, sizeof both, 2);
+
+    // A wrong CRC refuses AND discards the stage (a failed transfer
+    // means re-push from begin, not retry the CRC).
+    const uint8_t *staged;
+    size_t staged_len;
+    assert(loader_begin((uint32_t)n));
+    assert(loader_chunk(blob, n));
+    assert(!loader_end(rbc_crc32(blob, n) ^ 1, &staged, &staged_len));
+    assert(!loader_end(rbc_crc32(blob, n), &staged, &staged_len));
+
+    // Staged in two chunks, ended with the right CRC -> the bytes.
+    assert(loader_begin((uint32_t)n));
+    assert(loader_chunk(blob, 5));
+    assert(loader_chunk(blob + 5, n - 5));
+    assert(loader_end(rbc_crc32(blob, n), &staged, &staged_len));
+    assert(staged_len == n && memcmp(staged, blob, n) == 0);
+
+    // Overflow of the declared total is refused at the chunk.
+    assert(loader_begin(4));
+    assert(!loader_chunk(blob, 5));
+
+    // Mount + drive.
+    const char *err = NULL;
+    assert(loader_begin((uint32_t)n) && loader_chunk(blob, n));
+    assert(loader_end(rbc_crc32(blob, n), &staged, &staged_len));
+    assert(vm_guest_load(staged, staged_len, &err) && !err);
+    stub_show_count = 0;
+    VM_GUEST.init();
+    uint32_t r = VM_GUEST.step();
+    assert(r == GUEST_WAKE_ON_EVENT);            // sleep(FOREVER)
+    assert(stub_show_count == 1 && strcmp(stub_shown, "HI") == 0);
+    assert(vm_guest_last_result() == VM_SLEEP);
+
+    // init() again = clean slate: it shows again.
+    VM_GUEST.init();
+    VM_GUEST.step();
+    assert(stub_show_count == 2);
+
+    printf("vm_test: guest - loader staging/CRC, VM_GUEST init/step mapping\n");
+}
+
 // --load-check: vm_load a blob from stdin, report OK/err. The compiler's
 // round-trip test pipes its output through this — the one place the
 // Python emitter and the C loader meet before the ring does.
@@ -639,6 +702,7 @@ int main(int argc, char **argv)
     test_frames();
     test_syscalls();
     test_adversarial();
+    test_guest();
     printf("vm_test: all green\n");
     return 0;
 }
