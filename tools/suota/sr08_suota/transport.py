@@ -258,10 +258,16 @@ async def _push_once(image_data: bytes, opts, log, attempt: int, device=None) ->
 
         blocks = list(protocol.iter_blocks(image_data, opts.block_size))
         current_len = opts.block_size
+        # The vendor receiver (stock + factory test mode) ACKs every block with
+        # CMP_OK - lockstep on that when available; it is real flow control.
+        # SDK-based receivers (ATC's build, ours) send nothing per block, so
+        # detect the dialect on block 1 and fall back to pure pacing.
+        ack_mode = None
         for index, (offset, block) in enumerate(blocks):
             if disconnected.is_set():
                 raise PushError(f"disconnected before block {index + 1}/{len(blocks)} (offset {offset})")
-            session.check_errors()
+            if not ack_mode:
+                session.check_errors()
             if len(block) != current_len:
                 await session.write_ctrl(protocol.PATCH_LEN_UUID, protocol.patch_len_value(len(block)))
                 current_len = len(block)
@@ -270,16 +276,31 @@ async def _push_once(image_data: bytes, opts, log, attempt: int, device=None) ->
                 await client.write_gatt_char(protocol.PATCH_DATA_UUID, piece, response=False)
                 if opts.chunk_delay_ms:
                     await asyncio.sleep(opts.chunk_delay_ms / 1000)
+            if ack_mode or ack_mode is None:
+                try:
+                    await session.await_status(protocol.STATUS_CMP_OK, 2.0 if ack_mode is None else 10.0)
+                    if ack_mode is None:
+                        ack_mode = True
+                        log.info("receiver ACKs each block with CMP_OK - lockstep flow control on")
+                except PushError as e:
+                    if ack_mode is None and str(e).startswith("timeout"):
+                        ack_mode = False
+                        log.info("no per-block ACK within 2s (SDK-style receiver) - relying on pacing")
+                    else:
+                        raise PushError(f"block {index + 1}/{len(blocks)} (offset {offset}): {e}")
             done = offset + len(block)
-            log.info("block %3d/%d  offset %6d  %3d bytes  %5.1f%%  %6.1fs",
+            log.info("block %3d/%d  offset %6d  %3d bytes  %5.1f%%  %6.1fs%s",
                      index + 1, len(blocks), offset, len(block),
-                     100.0 * done / len(image_data), time.monotonic() - started)
+                     100.0 * done / len(image_data), time.monotonic() - started,
+                     "  ACK" if ack_mode else "")
 
         session.drain_stale(log)
         await session.write_ctrl(protocol.MEM_DEV_UUID, protocol.command_word(protocol.CMD_IMG_END))
         finals = await session.collect_finals(opts.timeout)
         sequence = ", ".join(protocol.decode_status(f) for f in finals)
-        log.info("image-end status sequence: %s", sequence)
+        all_acked = ack_mode is True  # lockstep: every block individually acknowledged
+        log.info("image-end status sequence: %s%s", sequence,
+                 f"  (all {len(blocks)} blocks individually ACKed)" if all_acked else "")
 
         crc_err = protocol.STATUS_CRC_ERR in finals
         other_errors = [f for f in finals if protocol.is_error(f) and f != protocol.STATUS_CRC_ERR]
@@ -287,15 +308,18 @@ async def _push_once(image_data: bytes, opts, log, attempt: int, device=None) ->
         if other_errors:
             raise PushError(f"image-end verdict: {sequence} - NOT rebooting; the running firmware is untouched")
         if crc_err and not opts.ignore_crc_error:
+            evidence = (f"all {len(blocks)} blocks were individually ACKed, which points at the historical "
+                        "cosmetic end-of-transfer CRC quirk" if all_acked
+                        else "the transfer was NOT fully acknowledged, so the CRC_ERR is likely genuine")
             raise PushError(
-                f"image-end verdict: {sequence} - the receiver flagged CRC_ERR, so the bank contents are suspect. "
+                f"image-end verdict: {sequence} - the receiver flagged CRC_ERR ({evidence}). "
                 "NOT rebooting; the running firmware is untouched. A corrupt bank + reboot is how rings land in "
                 "factory test mode. If you have independent reason to trust this transfer, rerun with --ignore-crc-error."
             )
-        if not cmp_ok:
+        if not (cmp_ok or all_acked):
             raise PushError(f"image-end verdict: {sequence} - no CMP_OK seen; NOT rebooting")
         if crc_err:
-            log.warning("CRC_ERR alongside CMP_OK - proceeding on --ignore-crc-error")
+            log.warning("CRC_ERR in the image-end sequence - proceeding on --ignore-crc-error")
         log.info("image-end verdict: accepted (%s)", sequence)
         completed = True
 
