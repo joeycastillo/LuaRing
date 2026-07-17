@@ -1,0 +1,17 @@
+# the raw bus from a script: WHO_AM_I on the display, then quiesce
+# against writes the SCRIPT made (the true S6 case).
+push_file build/tests/i2c_who.rbc
+run
+assert_display 2427000000
+push_file build/tests/i2c_wake_forever.rbc
+run
+assert_display 3F7E3F3B5B
+assert_i2c 18 20 57
+assert_i2c 44 01 ff
+push_file build/tests/i2c_who.rbc
+assert_i2c 18 20 00
+assert_i2c 44 01 00
+push_file build/tests/i2c_wake_fault.rbc
+run
+assert_icons 1 0
+assert_i2c 18 20 00
