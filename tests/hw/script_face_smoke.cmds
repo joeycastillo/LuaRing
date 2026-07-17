@@ -1,0 +1,35 @@
+# script_face_smoke.cmds -- the SCRIPTED face driven end-to-end over the
+# GATT console (Phase 5 Group G). Run AFTER staging the script:
+#
+#   sr08 push examples/face.lua --run
+#   sr08 run tests/hw/script_face_smoke.cmds
+#
+# The body is tests/hw/face_smoke.cmds verbatim -- the same bytes passing
+# against the scripted face IS the parity acceptance carried to the VM
+# layer (3b's proof, one level up). stop/start re-inits the RUNNING guest
+# (the script; the selector survives stop/start), normalizing state.
+
+stop
+start
+assert_power on
+
+# TIME: 09:30 renders 0,9,colon-off,3,0
+set_time 2026 7 17 9 30 0
+assert_display 776F006D77
+
+# tap -> DATE: 07 17
+touch
+wait 300
+assert_display 7725002425
+
+# tap -> BATT (real millivolts: value varies, page presence checked by the
+# next tap landing on TEXT), tap -> TEXT: Sr08
+touch
+wait 300
+touch
+wait 300
+assert_display 6B18777F00
+
+# the north star, byte-verified
+text JOEY
+assert_display 64785B6E00

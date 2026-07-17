@@ -34,6 +34,21 @@ TOUCH_TAP_MS = 80   # a plain "touch" in .cmds: press this long
 SIM_ONLY_VERBS = {"set_battery_mv"}
 
 
+def push_verbs(blob: bytes) -> list[str]:
+    """The hex-push verb sequence that stages a compiled .rbc blob
+    (Phase 5 scaffolding, P5-4 — retired for a binary characteristic in
+    the phase's final task). Device side: proto.c's push begin/<hex>/end.
+    Every line fits RX_MAX ("push " + 96 hex chars = 101 bytes)."""
+    import zlib
+
+    lines = [f"push begin {len(blob)}"]
+    h = blob.hex().upper()
+    for i in range(0, len(h), 96):
+        lines.append(f"push {h[i:i + 96]}")
+    lines.append(f"push end {zlib.crc32(blob) & 0xFFFFFFFF}")
+    return lines
+
+
 class Reassembler:
     """Accumulate notify chunks; emit complete newline-terminated lines."""
 
