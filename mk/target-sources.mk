@@ -67,5 +67,13 @@ TARGET_SRCS := \
   Firmware_src/sdk/ble_stack/profiles/prox/proxr/src/proxr_task.c \
   Firmware_src/sdk/ble_stack/profiles/suota/suotar/src/suotar.c \
   Firmware_src/sdk/ble_stack/profiles/suota/suotar/src/suotar_task.c \
+  src/guest/face.c \
+  src/supervisor/clock.c \
+  src/supervisor/font.c \
+  src/supervisor/gesture.c \
+  src/supervisor/proto.c \
+  src/supervisor/script_api.c \
+  src/supervisor/supervisor.c \
+  src/target/sr08_hal_ring.c \
   src/target/user_proxr.c \
   src/target/user_periph_setup.c

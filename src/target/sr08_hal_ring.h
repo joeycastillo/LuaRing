@@ -1,0 +1,27 @@
+// sr08_hal_ring.h -- ring-only extras beside the four-backend contract
+// (sr08_hal.h). Included by the ring host (user_proxr.c, user_periph_setup.c)
+// and sr08_hal_ring.c ONLY. The emulator never sees this.
+#ifndef SR08_HAL_RING_H
+#define SR08_HAL_RING_H
+
+#include <stdbool.h>
+
+// docket #8: SUOTA blanks the panel for the whole transfer, regardless of
+// the script's power intent; the intent is latched and restored on unlock.
+void sr08_ring_ota_lock(bool locked);
+
+// The boot-loop breaker (3b spec decision 5c). Boot accounting under a
+// .noinit magic pattern that survives watchdog resets: three consecutive
+// boots that never reach the healthy mark and the supervisor must not arm.
+bool sr08_ring_breaker_should_arm(void);   // call once per boot; counts it
+void sr08_ring_breaker_healthy(void);      // 60s-uptime timer: clear the count
+bool sr08_ring_breaker_clear(void);        // console verb; always true
+
+// wkupct registration (both-edge capture via polarity flipping). Called at
+// boot and by periph_init on every wake from sleep.
+void sr08_ring_touch_bootstrap(void);
+
+// timer0 scan-clock setup; periph_init re-runs it after peripheral power-up.
+void start_refresh_timer(void);
+
+#endif

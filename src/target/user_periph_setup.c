@@ -2,6 +2,7 @@
 #include "rwip_config.h"             // SW configuration
 #include "datasheet.h"
 #include "user_periph_setup.h"       // peripheral configuration
+#include "sr08_hal_ring.h"           // start_refresh_timer (3b: the HAL owns the scan clock)
 #include "system_library.h"
 #include "user_profiles_config.h"
 #include "gpio.h"
