@@ -1,0 +1,24 @@
+# i2c verbs: the console as a bus probe (spec S10). The sim bus wears the
+# ring's bench-verified identity bytes (hardware-reference §8), so this
+# file and tests/hw/i2c_smoke.cmds assert the same WHO_AM_I truth.
+assert_i2c 18 0f 11
+assert_i2c 44 00 27
+assert_i2c 44 0f 00
+assert_i2c 51 00 nack
+i2c r 18 0f
+i2c w 18 20 57
+assert_i2c 18 20 57
+i2c_seed 18 3c a5
+assert_i2c 18 3c a5
+p30
+assert_p30 0
+p30_set 1
+assert_p30 1
+p30_set 0
+i2c_wedge on
+assert_i2c 18 0f err
+i2c_wedge off
+assert_i2c 18 0f 11
+i2c_wedge hard
+assert_i2c 18 0f err
+i2c_wedge off

@@ -3,9 +3,13 @@
 #ifndef SR08_HAL_SIM_H
 #define SR08_HAL_SIM_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 void sim_clock_advance(uint32_t ms);
 void sim_set_battery_mv(uint16_t mv);
+void sim_i2c_seed(uint8_t addr, uint8_t reg, uint8_t val);
+void sim_i2c_wedge(int mode);      // 0 off, 1 soft, 2 hard
+void sim_p30_set(bool level);
 
 #endif

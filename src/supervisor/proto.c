@@ -32,6 +32,18 @@ static bool parse_hex5(const char *s, uint8_t out[5])
     return s[10] == '\0';
 }
 
+// One or two hex digits -> a byte.
+static bool parse_hex_byte(const char *s, uint8_t *out)
+{
+    int hi = hex_nibble(s[0]);
+    if (hi < 0) return false;
+    if (s[1] == '\0') { *out = (uint8_t)hi; return true; }
+    int lo = hex_nibble(s[1]);
+    if (lo < 0 || s[2] != '\0') return false;
+    *out = (uint8_t)((hi << 4) | lo);
+    return true;
+}
+
 static bool parse_bool01(const char *s, bool *out)
 {
     if (strcmp(s, "1") == 0) { *out = true;  return true; }
@@ -250,6 +262,85 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
         snprintf(reply, cap, "OK clk raw=%lu ms=%lu",
                  (unsigned long)sr08_platform_raw_slots(),
                  (unsigned long)sr08_now_ms());
+
+    } else if (strcmp(verb, "i2c") == 0) {
+        // Bench bus probe (S10): raw HAL, no recovery policy — the truth.
+        // Bus conditions reply OK (they are data, S4); ERR is bad syntax.
+        char h3[8] = "";
+        (void)sscanf(line, "%*s %*s %*s %*s %7s", h3);
+        uint8_t addr, rg, val;
+        if (strcmp(a1, "r") == 0 && parse_hex_byte(a2, &addr)) {
+            char h2[8] = "";
+            (void)sscanf(line, "%*s %*s %*s %7s", h2);
+            uint8_t v;
+            if (!parse_hex_byte(h2, &rg)) {
+                snprintf(reply, cap, "ERR i2c r needs <addr> <reg> (hex)");
+                return;
+            }
+            sr08_i2c_status_t st = sr08_i2c_xfer(addr, &rg, 1, &v, 1);
+            if (st == SR08_I2C_OK)        snprintf(reply, cap, "OK i2c %02X", v);
+            else if (st == SR08_I2C_NACK) snprintf(reply, cap, "OK i2c NACK");
+            else                          snprintf(reply, cap, "OK i2c ERR");
+        } else if (strcmp(a1, "w") == 0 && parse_hex_byte(a2, &addr)) {
+            char h2[8] = "";
+            (void)sscanf(line, "%*s %*s %*s %7s", h2);
+            if (!parse_hex_byte(h2, &rg) || !parse_hex_byte(h3, &val)) {
+                snprintf(reply, cap, "ERR i2c w needs <addr> <reg> <val> (hex)");
+                return;
+            }
+            uint8_t buf[2] = { rg, val };
+            sr08_i2c_status_t st = sr08_i2c_xfer(addr, buf, 2, NULL, 0);
+            if (st == SR08_I2C_OK)        snprintf(reply, cap, "OK i2c w");
+            else if (st == SR08_I2C_NACK) snprintf(reply, cap, "OK i2c w NACK");
+            else                          snprintf(reply, cap, "OK i2c w ERR");
+        } else {
+            snprintf(reply, cap,
+                     "ERR i2c usage: i2c r <addr> <reg> | i2c w <addr> <reg> <val> (hex)");
+        }
+
+    } else if (strcmp(verb, "assert_i2c") == 0) {
+        // assert_i2c <addr> <reg> <hex2|nack|err>
+        char want[8] = "";
+        (void)sscanf(line, "%*s %*s %*s %7s", want);
+        uint8_t addr, rg, v = 0, wantv = 0;
+        if (!parse_hex_byte(a1, &addr) || !parse_hex_byte(a2, &rg) || want[0] == '\0') {
+            snprintf(reply, cap, "ERR assert_i2c needs <addr> <reg> <val|nack|err>");
+            return;
+        }
+        sr08_i2c_status_t st = sr08_i2c_xfer(addr, &rg, 1, &v, 1);
+        const char *got = (st == SR08_I2C_OK) ? "ok"
+                        : (st == SR08_I2C_NACK) ? "nack" : "err";
+        if (strcmp(want, "nack") == 0 || strcmp(want, "err") == 0) {
+            if (strcmp(got, want) == 0) {
+                snprintf(reply, cap, "OK assert_i2c");
+            } else {
+                snprintf(reply, cap, "ERR assert_i2c expected %s actual %s (val %02X)",
+                         want, got, v);
+            }
+        } else if (!parse_hex_byte(want, &wantv)) {
+            snprintf(reply, cap, "ERR assert_i2c needs <addr> <reg> <val|nack|err>");
+        } else if (st == SR08_I2C_OK && v == wantv) {
+            snprintf(reply, cap, "OK assert_i2c");
+        } else {
+            snprintf(reply, cap, "ERR assert_i2c expected %02X actual %s %02X",
+                     wantv, got, v);
+        }
+
+    } else if (strcmp(verb, "p30") == 0) {
+        snprintf(reply, cap, "OK p30 %d", sr08_p30_read() ? 1 : 0);
+
+    } else if (strcmp(verb, "assert_p30") == 0) {
+        bool want;
+        if (!parse_bool01(a1, &want)) {
+            snprintf(reply, cap, "ERR assert_p30 needs 0|1");
+            return;
+        }
+        if (sr08_p30_read() == want) {
+            snprintf(reply, cap, "OK assert_p30");
+        } else {
+            snprintf(reply, cap, "ERR assert_p30 expected %d actual %d",
+                     (int)want, (int)sr08_p30_read());
+        }
 
     } else {
         snprintf(reply, cap, "ERR unknown verb \"%s\"", verb);
