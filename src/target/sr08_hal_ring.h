@@ -5,6 +5,7 @@
 #define SR08_HAL_RING_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 // docket #8: SUOTA blanks the panel for the whole transfer, regardless of
 // the script's power intent; the intent is latched and restored on unlock.
