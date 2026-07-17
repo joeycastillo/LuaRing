@@ -82,7 +82,7 @@ static const struct app_callbacks user_app_callbacks = {
     .app_on_disconnect                  = user_app_on_disconnect,
     .app_on_update_params_rejected      = NULL,
     .app_on_update_params_complete      = NULL,
-    .app_on_set_dev_config_complete     = default_app_on_set_dev_config_complete,
+    .app_on_set_dev_config_complete     = user_app_on_set_dev_config_complete,
     .app_on_adv_nonconn_complete        = NULL,
     .app_on_adv_undirect_complete       = app_advertise_complete,
     .app_on_adv_direct_complete         = NULL,
@@ -151,7 +151,8 @@ static const struct arch_main_loop_callbacks user_app_main_loop_callbacks = {
     // The user has to take into account the watchdog timer handling (keep it running,
     // freeze it, reload it, resume it, etc), when the app_on_system_powered() is being
     // called and may potentially affect the main loop.
-    .app_on_system_powered  = NULL,
+    // 3b: the supervisor pump. Bounded (<=1 supervisor_step per 10 ms).
+    .app_on_system_powered  = user_on_system_powered,
 
     .app_before_sleep       = NULL,
     .app_validate_sleep     = NULL,

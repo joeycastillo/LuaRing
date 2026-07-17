@@ -67,5 +67,21 @@ TARGET_SRCS := \
   Firmware_src/sdk/ble_stack/profiles/prox/proxr/src/proxr_task.c \
   Firmware_src/sdk/ble_stack/profiles/suota/suotar/src/suotar.c \
   Firmware_src/sdk/ble_stack/profiles/suota/suotar/src/suotar_task.c \
+  Firmware_src/sdk/ble_stack/host/att/attm/attm_db_128.c \
+  Firmware_src/sdk/ble_stack/profiles/custom/custom_common.c \
+  Firmware_src/sdk/ble_stack/profiles/custom/custs/src/custs1.c \
+  Firmware_src/sdk/ble_stack/profiles/custom/custs/src/custs1_task.c \
+  Firmware_src/sdk/app_modules/src/app_custs/app_customs.c \
+  Firmware_src/sdk/app_modules/src/app_custs/app_customs_common.c \
+  Firmware_src/sdk/app_modules/src/app_custs/app_customs_task.c \
+  src/guest/face.c \
+  src/supervisor/clock.c \
+  src/supervisor/font.c \
+  src/supervisor/gesture.c \
+  src/supervisor/proto.c \
+  src/supervisor/script_api.c \
+  src/supervisor/supervisor.c \
+  src/target/config/user_custs1_def.c \
+  src/target/sr08_hal_ring.c \
   src/target/user_proxr.c \
   src/target/user_periph_setup.c

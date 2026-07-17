@@ -144,5 +144,6 @@ TARGET_INCS := \
   Firmware_src/third_party/hash \
   Firmware_src/third_party/rand \
   Firmware_src/sdk/platform/utilities/otp_hdr \
+  src \
   src/target \
   src/target/config

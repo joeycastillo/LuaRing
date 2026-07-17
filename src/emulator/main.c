@@ -15,6 +15,10 @@
 
 static bool interactive;
 
+// No boot-loop breaker on the sim (proto.h contract).
+bool sr08_platform_breaker_clear(void) { return false; }
+uint32_t sr08_platform_raw_slots(void) { return 0xFFFFFFFFu; }   // no raw clock in the sim
+
 // Print the reply; under a pipe, the first ERR is fatal (spec P2-8).
 static void reply_out(const char *reply)
 {

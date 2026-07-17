@@ -11,6 +11,7 @@
 void sapi_init(void);
 void sapi_tick(void);                            // marquee + battery cache
 void sapi_forward_gesture(sr08_gesture_t g);     // THE D17 filter point
+void sapi_drain_gestures(void);                  // abort/stop: discard staged input
 bool sapi_push_text(const char *s);              // text verb; false = too long/empty
 void sapi_raise_event(void);                     // e.g. clock changed
 bool sapi_take_event(void);                      // scheduler: consume event flag

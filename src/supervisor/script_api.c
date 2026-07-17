@@ -9,14 +9,13 @@
 #include "supervisor/script_api_sup.h"
 #include "supervisor/tuning.h"
 
-#define SHOWN_CAP 40u   // marquee store (spec §4.3)
+#define SHOWN_CAP 5u    // the display window; marquee deleted (3b decision 2)
 #define PUSH_CAP  33u   // 32 chars + NUL
 #define GQ_CAP    4u
 
 static struct {
     char     shown[SHOWN_CAP + 1];   // uppercased current text
-    unsigned len, offset;
-    uint32_t last_scroll_ms;
+    unsigned len;
 
     uint16_t batt_mv;                // 0 until first completion
     bool     batt_pending;
@@ -36,16 +35,8 @@ static char up(char c) { return (c >= 'a' && c <= 'z') ? (char)(c - 32) : c; }
 static void render_window(void)
 {
     uint8_t seg[5];
-    if (sa.len <= 5) {
-        for (int i = 0; i < 5; i++)
-            seg[i] = (i < (int)sa.len) ? font_glyph(sa.shown[i]) : 0x00;
-    } else {
-        unsigned span = sa.len + 3u;   // text + 3-space wrap gap
-        for (int i = 0; i < 5; i++) {
-            unsigned idx = (sa.offset + (unsigned)i) % span;
-            seg[i] = (idx < sa.len) ? font_glyph(sa.shown[idx]) : 0x00;
-        }
-    }
+    for (int i = 0; i < 5; i++)
+        seg[i] = (i < (int)sa.len) ? font_glyph(sa.shown[i]) : 0x00;
     sr08_display_write(seg);
 }
 
@@ -60,8 +51,6 @@ void script_show_text(const char *s)
     if (strcmp(upbuf, sa.shown) == 0) return;   // P3a-12: idempotent
     memcpy(sa.shown, upbuf, n + 1u);
     sa.len = n;
-    sa.offset = 0;
-    sa.last_scroll_ms = sr08_now_ms();
     render_window();
 }
 
@@ -110,19 +99,6 @@ void sapi_tick(void)
 {
     uint32_t now = sr08_now_ms();
 
-    // Marquee: advance while powered; paused (not accumulated) while off.
-    if (sa.len > 5u) {
-        if (!sr08_power_read()) {
-            sa.last_scroll_ms = now;
-        } else {
-            while ((uint32_t)(now - sa.last_scroll_ms) >= SR08_SCROLL_MS) {
-                sa.last_scroll_ms += SR08_SCROLL_MS;
-                sa.offset = (sa.offset + 1u) % (sa.len + 3u);
-                render_window();
-            }
-        }
-    }
-
     // Battery cache: complete a pending read, else refresh when stale.
     if (sa.batt_pending) {
         uint16_t mv;
@@ -161,6 +137,8 @@ bool sapi_push_text(const char *s)
     sa.event = true;
     return true;
 }
+
+void sapi_drain_gestures(void) { sa.gq_len = 0; }
 
 void sapi_raise_event(void) { sa.event = true; }
 

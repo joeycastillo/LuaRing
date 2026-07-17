@@ -8,6 +8,7 @@
 #include "supervisor/clock.h"
 #include "supervisor/proto.h"
 #include "supervisor/script_api_sup.h"
+#include "supervisor/supervisor.h"
 
 static int hex_nibble(char c)
 {
@@ -188,6 +189,27 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
         } else {
             snprintf(reply, cap, "ERR text rejected");
         }
+
+    } else if (strcmp(verb, "stop") == 0) {
+        supervisor_stop();
+        snprintf(reply, cap, "OK stop");
+
+    } else if (strcmp(verb, "start") == 0) {
+        supervisor_start();
+        snprintf(reply, cap, "OK start");
+
+    } else if (strcmp(verb, "breaker_clear") == 0) {
+        snprintf(reply, cap, sr08_platform_breaker_clear()
+                 ? "OK breaker_clear"
+                 : "OK breaker_clear (no breaker on this backend)");
+
+    } else if (strcmp(verb, "clk") == 0) {
+        // Clock diagnostics (3b): raw backend slots vs accumulated ms.
+        // raw=4294967295 means "no raw clock here" (emulator) or "core
+        // asleep" (ring, mid-wake) -- see sr08_platform_raw_slots.
+        snprintf(reply, cap, "OK clk raw=%lu ms=%lu",
+                 (unsigned long)sr08_platform_raw_slots(),
+                 (unsigned long)sr08_now_ms());
 
     } else {
         snprintf(reply, cap, "ERR unknown verb \"%s\"", verb);

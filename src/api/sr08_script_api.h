@@ -14,7 +14,8 @@ uint32_t guest_step(void);   // max ms until next step; events wake early
 #define GUEST_WAKE_ON_EVENT 0xFFFFFFFFu   // "only wake me for events"
 
 // -- Display --------------------------------------------------
-void script_show_text(const char *s);  // ASCII->7seg; >5 chars auto-marquee;
+void script_show_text(const char *s);  // ASCII->7seg; <=5 chars, longer
+                                       // truncates to the window (3b);
                                        // unchanged string is a no-op (P3a-12)
 void script_display_power(bool on);    // P3a-1: sleep never touches this
 
