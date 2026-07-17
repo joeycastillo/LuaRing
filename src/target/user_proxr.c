@@ -69,9 +69,9 @@ uint32_t lastTime = 0;
 uint8_t LED_Display_state = 0;
 uint32_t turnOnTime = 0;
 
-// Neue Variable für die Menüsteuerung
+// Neue Variable fÃ¼r die MenÃ¼steuerung
 uint8_t current_menu = 0;
-#define MAX_MENUS 3 // Anzahl der verfügbaren Menü-Seiten
+#define MAX_MENUS 3 // Anzahl der verfÃ¼gbaren MenÃ¼-Seiten
 
 void calcTime()
 {
@@ -139,14 +139,14 @@ void refreshMenu()
 {
         calcTime();
 
-        // Switch-Case für verschiedene Menüs
+        // Switch-Case fÃ¼r verschiedene MenÃ¼s
         switch(current_menu)
         {
-            case 0: // Menü 1: Systemzeit (Original)
+            case 0: // MenÃ¼ 1: Systemzeit (Original)
                 LED_Buff_setInt(lld_evt_time_get()/100, LED_Buffer, 5);
                 break;
 
-            case 1: // Menü 2: Eigener counter_time
+            case 1: // MenÃ¼ 2: Eigener counter_time
                 LED_Buff_setInt(counter_time, LED_Buffer, 5);
                 break;
                 //LED_Buff_setInt(realUnix, LED_Buffer, 5);
@@ -299,17 +299,17 @@ static void app_button_press_cb(void)
 
     if(!LED_Display_state)
     {
-        // Wenn aus: Einschalten und erstes Menü zeigen
+        // Wenn aus: Einschalten und erstes MenÃ¼ zeigen
         current_menu = 0;
         LED_GPIO_mode(1);
     }
     else
     {
-        // Wenn an: Nächstes Menü wählen
+        // Wenn an: NÃ¤chstes MenÃ¼ wÃ¤hlen
         current_menu++;
         if(current_menu >= MAX_MENUS)
         {
-            // Wenn alle Menüs durch sind: Ausschalten
+            // Wenn alle MenÃ¼s durch sind: Ausschalten
             LED_GPIO_mode(0);
             current_menu = 0;
         }
