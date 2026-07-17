@@ -74,8 +74,12 @@ bool vm_load(vm_t *vm, const uint8_t *blob, size_t len, const char **err)
     }
     if (off != pool_len)                  { *err = "const pool has trailing bytes"; return false; }
 
-    // Mount: read-only views in, whole arena reset.
-    memset(vm->globals, 0, sizeof vm->globals);   // all NIL (tag 0)
+    // Mount: read-only views in, whole arena reset (all-zero = all-NIL:
+    // no slot ever exposes indeterminate memory to the guest).
+    memset(vm->globals, 0, sizeof vm->globals);
+    memset(vm->stack,   0, sizeof vm->stack);
+    memset(vm->frames,  0, sizeof vm->frames);
+    memset(vm->scratch, 0, sizeof vm->scratch);
     vm->code          = blob + RBC_HEADER_SIZE + pool_len;
     vm->pool          = pool;
     vm->code_len      = code_len;
@@ -161,9 +165,14 @@ static bool push(vm_t *vm, value_t v)
     return true;
 }
 
+static uint8_t stack_floor(const vm_t *vm)
+{
+    return vm->fp ? vm->frames[vm->fp - 1].base_sp : 0;
+}
+
 static bool pop(vm_t *vm, value_t *out)
 {
-    if (vm->sp == 0) return trap(vm, VM_TRAP_STACK);
+    if (vm->sp <= stack_floor(vm)) return trap(vm, VM_TRAP_STACK);
     *out = vm->stack[--vm->sp];
     return true;
 }
@@ -327,6 +336,53 @@ vm_result_t vm_run(vm_t *vm, unsigned budget, uint32_t now_ms, uint32_t *out_wak
         case OP_NOT: {
             value_t v;
             if (pop(vm, &v)) push(vm, mk_bool(!truthy(v)));
+            break;
+        }
+
+        case OP_LOAD_LOCAL: {
+            uint8_t slot;
+            if (!fetch8(vm, &slot)) break;
+            if (vm->fp == 0 || slot >= VM_LOCALS_MAX) { trap(vm, VM_TRAP_LOCAL); break; }
+            push(vm, vm->frames[vm->fp - 1].locals[slot]);
+            break;
+        }
+        case OP_STORE_LOCAL: {
+            uint8_t slot;
+            value_t v;
+            if (!fetch8(vm, &slot)) break;
+            if (vm->fp == 0 || slot >= VM_LOCALS_MAX) { trap(vm, VM_TRAP_LOCAL); break; }
+            if (pop(vm, &v)) vm->frames[vm->fp - 1].locals[slot] = v;
+            break;
+        }
+
+        case OP_CALL_FN: {
+            uint16_t target;
+            uint8_t argc;
+            if (!fetch16(vm, &target) || !fetch8(vm, &argc)) break;
+            if (target >= vm->code_len) { trap(vm, VM_TRAP_PC); break; }
+            if (vm->fp >= VM_FRAMES_MAX || argc > VM_LOCALS_MAX)
+                { trap(vm, VM_TRAP_CALLDEPTH); break; }
+            vm_frame_t *f = &vm->frames[vm->fp];
+            memset(f->locals, 0, sizeof f->locals);   // unset locals read as nil
+            bool ok = true;
+            for (uint8_t i = argc; i-- > 0; )         // args popped into locals 0..argc-1
+                if (!pop(vm, &f->locals[i])) { ok = false; break; }
+            if (!ok) break;
+            f->ret_pc  = vm->pc;
+            f->base_sp = vm->sp;
+            vm->fp++;
+            vm->pc = target;
+            break;
+        }
+        case OP_RET: {
+            // Return value = top of this frame's stack, nil if it left none.
+            value_t v = mk_nil();
+            if (vm->sp > stack_floor(vm)) v = vm->stack[vm->sp - 1];
+            if (vm->fp == 0) return VM_EXITED;        // top-level return
+            vm_frame_t *f = &vm->frames[--vm->fp];
+            vm->sp = f->base_sp;
+            vm->pc = f->ret_pc;
+            push(vm, v);
             break;
         }
 

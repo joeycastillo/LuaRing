@@ -62,7 +62,7 @@ enum { VM_VAL_NIL = 0, VM_VAL_BOOL, VM_VAL_INT, VM_VAL_STR };
 
 typedef struct {
     uint16_t   ret_pc;
-    uint8_t    nlocals;
+    uint8_t    base_sp;   // caller's stack floor: this frame can't pop below it
     vm_value_t locals[VM_LOCALS_MAX];
 } vm_frame_t;
 

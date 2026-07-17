@@ -227,10 +227,85 @@ static void test_dispatch(void)
     printf("vm_test: dispatch - arith, compares, globals, jumps, truthiness, budget\n");
 }
 
+// ---------------------------------------------------------------- frames
+
+static void test_frames(void)
+{
+    vm_t vm;
+    const char *err;
+    uint8_t blob[256];
+    uint32_t wake;
+
+    // g0 = add(2, 3): args become locals 0/1, RET carries the result back.
+    {
+        uint8_t code[] = {
+            OP_PUSH_I8, 2,            //  0
+            OP_PUSH_I8, 3,            //  2
+            OP_CALL_FN, 12, 0, 2,     //  4  call add at 12, argc 2
+            OP_STORE_GLOBAL, 0, 0,    //  8
+            OP_HALT,                  // 11
+            OP_LOAD_LOCAL, 0,         // 12  add:
+            OP_LOAD_LOCAL, 1,         // 14
+            OP_ADD,                   // 16
+            OP_RET,                   // 17
+        };
+        size_t n = build(blob, code, sizeof code, 1, 8, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(g0_int(&vm) == 5);
+    }
+
+    // Unbounded recursion hits VM_FRAMES_MAX and traps, at the CALL's pc.
+    {
+        uint8_t code[] = {
+            OP_CALL_FN, 4, 0, 0,      //  0
+            OP_CALL_FN, 4, 0, 0,      //  4  f: f()
+            OP_RET,                   //  8
+        };
+        size_t n = build(blob, code, sizeof code, 0, 8, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 1000, 0, &wake) == VM_FAULT);
+        assert(vm_fault_kind(&vm) == VM_TRAP_CALLDEPTH && vm_fault_pc(&vm) == 4);
+    }
+
+    // A top-level RET is a clean exit, value or no value.
+    {
+        uint8_t code[] = { OP_PUSH_NIL, OP_RET };
+        size_t n = build(blob, code, sizeof code, 0, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+    }
+    {
+        uint8_t code[] = { OP_RET };
+        size_t n = build(blob, code, sizeof code, 0, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+    }
+
+    // An uninitialized local reads as nil (function stores it to a global;
+    // caller checks the tag).
+    {
+        uint8_t code[] = {
+            OP_CALL_FN, 8, 0, 0,      //  0
+            OP_STORE_GLOBAL, 0, 0,    //  4
+            OP_HALT,                  //  7
+            OP_LOAD_LOCAL, 5,         //  8  f: return (unset) local 5
+            OP_RET,                   // 10
+        };
+        size_t n = build(blob, code, sizeof code, 1, 4, NULL, 0, 0);
+        assert(vm_load(&vm, blob, n, &err));
+        assert(vm_run(&vm, 100, 0, &wake) == VM_EXITED);
+        assert(vm.globals[0].tag == VM_VAL_NIL);
+    }
+
+    printf("vm_test: frames - CALL_FN/RET, locals, recursion depth, clean EXITED\n");
+}
+
 int main(void)
 {
     test_loader();
     test_dispatch();
+    test_frames();
     printf("vm_test: all green\n");
     return 0;
 }
