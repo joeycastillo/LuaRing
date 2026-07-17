@@ -6,5 +6,6 @@ byte for byte — change both sides together.
 """
 from .lexer import LangError
 from .parser import parse
+from .check import check
 
-__all__ = ["LangError", "parse"]
+__all__ = ["LangError", "parse", "check"]
