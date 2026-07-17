@@ -65,23 +65,30 @@ def cmd_push(args, log) -> int:
              args.image, len(img.data), img.code_size, len(img.data) - img.code_size - 64,
              img.version, n_blocks, args.block_size)
 
-    # Resolve the target BEFORE confirming, so the prompt names it (spec section 6.2).
-    hit = asyncio.run(transport.find_device(args.device))
-    if not args.yes:
-        built = datetime.datetime.fromtimestamp(img.timestamp)
-        print()
-        print("About to flash:")
-        print(f"  target  {hit.name or '(no name)'}  {hit.address}  RSSI {hit.rssi}")
-        print(f"  image   {args.image}  ({len(img.data)} bytes, version {img.version}, built {built})")
-        print(f"  bank    {args.bank}")
-        print("  REMINDER: images without our OTA display-blank flash best with the display DARK (test-mode lesson).")
-        if input("Proceed? [y/N] ").strip().lower() != "y":
-            log.info("aborted at confirmation prompt")
-            return 1
-    args.device = hit.address  # exact address from here on, including retries
     args.bank_value = {"oldest": 0, "1": 1, "2": 2}[args.bank]
 
-    summary = asyncio.run(transport.push(img.data, args, log))
+    # One event loop for resolve -> confirm -> push: the discovered BLEDevice
+    # is reused for the connection (no re-scan race - the ring advertises
+    # sparsely), and CoreBluetooth delegates are bound to the loop that made them.
+    async def flow():
+        hit = await transport.find_device(args.device, timeout=10.0)
+        if not args.yes:
+            built = datetime.datetime.fromtimestamp(img.timestamp)
+            print()
+            print("About to flash:")
+            print(f"  target  {hit.name or '(no name)'}  {hit.address}  RSSI {hit.rssi}")
+            print(f"  image   {args.image}  ({len(img.data)} bytes, version {img.version}, built {built})")
+            print(f"  bank    {args.bank}")
+            print("  REMINDER: images without our OTA display-blank flash best with the display DARK (test-mode lesson).")
+            answer = await asyncio.to_thread(input, "Proceed? [y/N] ")
+            if answer.strip().lower() != "y":
+                log.info("aborted at confirmation prompt")
+                return None
+        return await transport.push(img.data, args, log, device=hit.device)
+
+    summary = asyncio.run(flow())
+    if summary is None:
+        return 1
     log.info("SUCCESS: %d bytes in %d blocks, %.1fs (%.0f B/s), final status %s, attempt %d",
              summary["bytes"], summary["blocks"], summary["seconds"],
              summary["bytes"] / summary["seconds"] if summary["seconds"] else 0.0,

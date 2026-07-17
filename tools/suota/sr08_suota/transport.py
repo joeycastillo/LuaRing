@@ -35,6 +35,7 @@ class ScanHit:
     name: str
     rssi: int
     details: str
+    device: object = None  # the bleak BLEDevice - connecting with it skips any re-scan
 
 
 async def scan(timeout: float = 5.0, all_devices: bool = False) -> list[ScanHit]:
@@ -54,7 +55,7 @@ async def scan(timeout: float = 5.0, all_devices: bool = False) -> list[ScanHit]
             f" service_data={{{', '.join(f'{k}: {v.hex()}' for k, v in adv.service_data.items())}}}"
             f" tx_power={adv.tx_power}"
         )
-        hits.append(ScanHit(device.address, name, adv.rssi, details))
+        hits.append(ScanHit(device.address, name, adv.rssi, details, device))
     hits.sort(key=lambda h: h.rssi, reverse=True)
     return hits
 
@@ -181,14 +182,19 @@ async def _abort(client: BleakClient, log):
         log.warning("abort write failed: %s", e)
 
 
-async def push(image_data: bytes, opts, log) -> dict:
+async def push(image_data: bytes, opts, log, device=None) -> dict:
     """Full push with retry loop. opts attributes: device, bank_value, block_size,
-    chunk_delay_ms, force_chunk_20, retries, strict_crc, no_reboot, timeout."""
+    chunk_delay_ms, force_chunk_20, retries, strict_crc, no_reboot, timeout.
+
+    Pass a pre-resolved BLEDevice (from find_device's ScanHit.device) to skip
+    discovery entirely - the ring advertises sparsely, so every extra scan is
+    a race we can lose. Must be called in the same event loop that discovered
+    the device (CoreBluetooth delegates are loop-bound)."""
     attempts = opts.retries + 1
     last_error = None
     for attempt in range(1, attempts + 1):
         try:
-            return await _push_once(image_data, opts, log, attempt)
+            return await _push_once(image_data, opts, log, attempt, device)
         except (PushError, DeviceError, BleakError, asyncio.TimeoutError) as e:
             last_error = e
             log.error("attempt %d/%d failed: %s", attempt, attempts, e)
@@ -197,11 +203,16 @@ async def push(image_data: bytes, opts, log) -> dict:
     raise PushError(f"all {attempts} attempt(s) failed; last error: {last_error}")
 
 
-async def _push_once(image_data: bytes, opts, log, attempt: int) -> dict:
-    hit = await find_device(opts.device)
-    log.info("attempt %d: connecting to %s (%s, RSSI %d)", attempt, hit.name or "(no name)", hit.address, hit.rssi)
+async def _push_once(image_data: bytes, opts, log, attempt: int, device=None) -> dict:
+    if device is None:
+        hit = await find_device(opts.device)
+        device = hit.device
+        log.info("attempt %d: connecting to %s (%s, RSSI %d)", attempt, hit.name or "(no name)", hit.address, hit.rssi)
+    else:
+        log.info("attempt %d: connecting to %s (%s, pre-resolved)", attempt,
+                 getattr(device, "name", None) or "(no name)", getattr(device, "address", "?"))
     disconnected = asyncio.Event()
-    client = BleakClient(hit.address, disconnected_callback=lambda _c: disconnected.set())
+    client = BleakClient(device, disconnected_callback=lambda _c: disconnected.set())
     await client.connect()
     completed = False
     rebooting = False
