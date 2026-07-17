@@ -6,9 +6,6 @@
 
 // Reserved: D17 abort-hold threshold goes here when Q3 decides it (Phase 3).
 
-// Marquee cadence (supervisor-side; spec P3a-4).
-#define SR08_SCROLL_MS 400u
-
 // Battery cache staleness (spec P3a-6).
 #define SR08_BATTERY_STALE_MS 5000u
 
