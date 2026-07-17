@@ -26,6 +26,7 @@
 #include "arch_api.h"
 #include "compiler.h"
 #include "gpio.h"
+#include "i2c.h"
 #include "ll.h"
 #include "lld_evt.h"
 #include "rwip.h"
@@ -374,6 +375,105 @@ void sr08_ring_touch_bootstrap(void)
                           WKUPCT_PIN_POLARITY(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN, WKUPCT_PIN_POLARITY_HIGH),
                           1, TOUCH_DEBOUNCE_MS);
     }
+}
+
+// ------------------------------------------------------------------- i2c --
+// The bus: SCL P2_3, SDA P2_4, 100 kHz, internal pull-ups (Phase 0a
+// proved they suffice). Every transaction is self-contained — pins and
+// controller configured on entry, controller disabled on exit — so
+// there is no i2c state to lose across sleep. Code lineage: the Phase-0a
+// scout (git ba4d613^), byte-proven against both devices on this bus.
+
+static const i2c_cfg_t ring_i2c_cfg = {
+    /* Standard mode (100 kHz): 16 MHz APB, DW offsets -8/-1 on a 5 us
+       half-period — the scout's proven counts. */
+    .clock_cfg = { .ss_hcnt = 0x48, .ss_lcnt = 0x4F,
+                   .fs_hcnt = 0x08, .fs_lcnt = 0x17 },
+    .restart_en = I2C_RESTART_ENABLE,
+    .speed = I2C_SPEED_STANDARD,
+    .mode = I2C_MODE_MASTER,
+    .addr_mode = I2C_ADDRESSING_7B,
+    .address = 0x18,               /* placeholder; TAR is set per transaction */
+    .tx_fifo_level = 1,
+    .rx_fifo_level = 1,
+};
+
+static bool i2c_lines_idle(void)
+{
+    /* An unpowered or wedged slave clamps a line low; the sync driver
+       would spin on it (clock stretching is the one failure the
+       controller cannot bound). Sample before every transaction. */
+    GPIO_ConfigurePin(I2C_SCL_PORT, I2C_SCL_PIN, INPUT_PULLUP, PID_GPIO, false);
+    GPIO_ConfigurePin(I2C_SDA_PORT, I2C_SDA_PIN, INPUT_PULLUP, PID_GPIO, false);
+    arch_asm_delay_us(50);
+    return GPIO_GetPinStatus(I2C_SCL_PORT, I2C_SCL_PIN)
+        && GPIO_GetPinStatus(I2C_SDA_PORT, I2C_SDA_PIN);
+}
+
+static sr08_i2c_status_t abort_to_status(i2c_abort_t abrt)
+{
+    if (abrt == I2C_ABORT_NONE) return SR08_I2C_OK;
+    if (abrt == I2C_ABORT_7B_ADDR_NO_ACK || abrt == I2C_ABORT_TX_DATA_NO_ACK)
+        return SR08_I2C_NACK;
+    return SR08_I2C_ERR;
+}
+
+sr08_i2c_status_t sr08_i2c_xfer(uint8_t addr, const uint8_t *w, uint8_t wlen,
+                                uint8_t *r, uint8_t rlen)
+{
+    if (wlen > 32 || rlen > 32 || addr > 127) return SR08_I2C_ERR;
+    if (!i2c_lines_idle()) return SR08_I2C_ERR;   /* caller runs recover */
+
+    GPIO_ConfigurePin(I2C_SCL_PORT, I2C_SCL_PIN, INPUT_PULLUP, PID_I2C_SCL, false);
+    GPIO_ConfigurePin(I2C_SDA_PORT, I2C_SDA_PIN, INPUT_PULLUP, PID_I2C_SDA, false);
+    i2c_init(&ring_i2c_cfg);
+
+    /* TAR may only change while the controller is disabled (i2c.h) */
+    i2c_set_controller_status(I2C_CONTROLLER_DISABLE);
+    while (i2c_get_controller_status() != I2C_CONTROLLER_DISABLE);
+    i2c_set_target_address(addr);
+    i2c_set_controller_status(I2C_CONTROLLER_ENABLE);
+
+    sr08_i2c_status_t st = SR08_I2C_OK;
+    i2c_abort_t abrt = I2C_ABORT_NONE;
+    if (wlen) {
+        i2c_master_transmit_buffer_sync(w, wlen, &abrt, I2C_F_NONE);
+        st = abort_to_status(abrt);
+    }
+    if (st == SR08_I2C_OK && rlen) {
+        abrt = I2C_ABORT_NONE;
+        i2c_master_receive_buffer_sync(r, rlen, &abrt, I2C_F_NONE);
+        st = abort_to_status(abrt);
+    }
+    i2c_set_controller_status(I2C_CONTROLLER_DISABLE);
+    return st;
+}
+
+bool sr08_i2c_recover(void)
+{
+    /* Nine SCL clocks with SDA released, then a STOP: frees a slave
+       wedged mid-transaction (I2C spec 3.1.16; the scout's template). */
+    GPIO_ConfigurePin(I2C_SDA_PORT, I2C_SDA_PIN, INPUT_PULLUP, PID_GPIO, true);
+    GPIO_ConfigurePin(I2C_SCL_PORT, I2C_SCL_PIN, OUTPUT, PID_GPIO, true);
+    for (int i = 0; i < 9; i++) {
+        GPIO_SetInactive(I2C_SCL_PORT, I2C_SCL_PIN);
+        arch_asm_delay_us(10);
+        GPIO_SetActive(I2C_SCL_PORT, I2C_SCL_PIN);
+        arch_asm_delay_us(10);
+    }
+    GPIO_ConfigurePin(I2C_SDA_PORT, I2C_SDA_PIN, OUTPUT, PID_GPIO, false);
+    arch_asm_delay_us(10);
+    GPIO_ConfigurePin(I2C_SDA_PORT, I2C_SDA_PIN, OUTPUT, PID_GPIO, true);
+    arch_asm_delay_us(10);
+    return i2c_lines_idle();
+}
+
+bool sr08_p30_read(void)
+{
+    /* The one unlabeled wire (hardware-reference §8): observed, never
+       driven. Idle-low; interrupt line is the lead hypothesis. */
+    GPIO_ConfigurePin(GPIO_PORT_3, GPIO_PIN_0, INPUT, PID_GPIO, false);
+    return GPIO_GetPinStatus(GPIO_PORT_3, GPIO_PIN_0);
 }
 
 // --------------------------------------------------------------- battery --
