@@ -20,9 +20,9 @@ $(BIN): $(CORE_SRCS) $(GUEST_SRCS) $(VM_SRCS) $(SIM_SRCS) $(HDRS) Makefile
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(SANFLAGS) -o $@ $(CORE_SRCS) $(GUEST_SRCS) $(VM_SRCS) $(SIM_SRCS)
 
-build/vm_test: tests/vm_test.c $(VM_SRCS) $(HDRS) Makefile
+build/vm_test: tests/vm_test.c tests/vm_stub_api.c $(VM_SRCS) $(HDRS) Makefile
 	@mkdir -p build
-	$(CC) $(CFLAGS) $(SANFLAGS) -o $@ tests/vm_test.c $(VM_SRCS)
+	$(CC) $(CFLAGS) $(SANFLAGS) -o $@ tests/vm_test.c tests/vm_stub_api.c $(VM_SRCS)
 
 test: $(BIN) build/vm_test test-tools
 	@./build/vm_test

@@ -1,0 +1,53 @@
+// vm_stub_api.c — a canned sr08_script_api backend for the VM test
+// harness. Records show() calls, answers time/battery with fixed values;
+// the VM under test can't tell it from a real backend.
+#include <string.h>
+
+#include "api/sr08_script_api.h"
+
+char     stub_shown[32];
+int      stub_show_count;
+bool     stub_power;
+uint32_t stub_millis;
+int      stub_gesture;        // -1 none, else script_gesture_t
+bool     stub_text_ready;
+char     stub_text[32];
+
+void script_show_text(const char *s)
+{
+    strncpy(stub_shown, s, sizeof stub_shown - 1);
+    stub_shown[sizeof stub_shown - 1] = '\0';
+    stub_show_count++;
+}
+
+void script_display_power(bool on) { stub_power = on; }
+
+void script_now(script_datetime_t *out)
+{
+    out->year = 2026; out->month = 7; out->day = 17;
+    out->hour = 12; out->minute = 34; out->second = 56;
+}
+
+uint32_t script_millis(void)     { return stub_millis; }
+uint16_t script_battery_mv(void) { return 4012; }
+
+bool script_poll_gesture(script_gesture_t *out)
+{
+    if (stub_gesture < 0) return false;
+    *out = (script_gesture_t)stub_gesture;
+    stub_gesture = -1;
+    return true;
+}
+
+bool script_text_updated(void)
+{
+    bool was = stub_text_ready;
+    stub_text_ready = false;
+    return was;
+}
+
+void script_get_text(char *buf, size_t cap)
+{
+    strncpy(buf, stub_text, cap - 1);
+    buf[cap - 1] = '\0';
+}

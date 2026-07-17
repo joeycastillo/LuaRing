@@ -6,6 +6,7 @@
 
 #include "vm/vm.h"
 #include "vm/rbc.h"
+#include "vm/vm_syscalls.h"
 
 // ---------------------------------------------------------------- crc32
 
@@ -210,6 +211,52 @@ static int32_t floormod(int32_t a, int32_t b)  // b != 0; result takes b's sign
     return r;
 }
 
+// ---------------------------------------------------------------- strings
+
+static value_t mk_str(uint32_t region, uint32_t off, uint32_t len)
+{
+    value_t v = { VM_VAL_STR, (region << 31) | (off << 16) | len };
+    return v;
+}
+
+static bool scratch_alloc(vm_t *vm, uint32_t n, uint16_t *off)
+{
+    if (n > (uint32_t)VM_SCRATCH - vm->scratch_used)
+        return trap(vm, VM_TRAP_SCRATCH);
+    *off = vm->scratch_used;
+    vm->scratch_used = (uint16_t)(vm->scratch_used + n);
+    return true;
+}
+
+static uint16_t i32_to_dec(int32_t v, char out[12])  // no printf in the VM
+{
+    char tmp[10];
+    uint16_t n = 0, o = 0;
+    uint32_t mag = (v < 0) ? 0u - (uint32_t)v : (uint32_t)v;  // INT_MIN-safe
+    if (v < 0) out[o++] = '-';
+    do { tmp[n++] = (char)('0' + mag % 10u); mag /= 10u; } while (mag);
+    while (n) out[o++] = tmp[--n];
+    return o;
+}
+
+// One side of a CONCAT: str resolves in place, int renders into buf[12].
+static bool concat_side(vm_t *vm, const value_t *v, char buf[12],
+                        const uint8_t **p, uint32_t *len)
+{
+    if (v->tag == VM_VAL_INT) {
+        *len = i32_to_dec((int32_t)v->u, buf);
+        *p = (const uint8_t *)buf;
+        return true;
+    }
+    if (v->tag == VM_VAL_STR) {
+        uint16_t l;
+        if (!str_bytes(vm, v->u, p, &l)) return trap(vm, VM_TRAP_TYPE);
+        *len = l;
+        return true;
+    }
+    return trap(vm, VM_TRAP_TYPE);
+}
+
 static bool eq_values(const vm_t *vm, value_t a, value_t b, bool *out)
 {
     if (a.tag != b.tag) { *out = false; return true; }
@@ -237,8 +284,14 @@ int      vm_fault_kind(const vm_t *vm) { return vm->fault_kind; }
 
 vm_result_t vm_run(vm_t *vm, unsigned budget, uint32_t now_ms, uint32_t *out_wake_ms)
 {
-    (void)now_ms; (void)out_wake_ms;
+    (void)now_ms;
     if (vm->faulted) return VM_FAULT;   // a faulted machine stays faulted
+
+    // The scratch bump pointer resets at every entry: runtime string
+    // results don't survive a yield (their bytes linger but may be
+    // recycled). The acceptance scripts re-render each step, so this is
+    // correct — and it keeps scratch bounded with no GC.
+    vm->scratch_used = 0;
 
     while (budget--) {
         vm->fault_pc = vm->pc;          // the op about to execute
@@ -405,11 +458,115 @@ vm_result_t vm_run(vm_t *vm, unsigned budget, uint32_t now_ms, uint32_t *out_wak
             break;
         }
 
+        case OP_CONCAT: {
+            value_t a, b;
+            char abuf[12], bbuf[12];
+            const uint8_t *pa, *pb;
+            uint32_t la, lb;
+            uint16_t off;
+            if (!pop(vm, &b) || !pop(vm, &a)) break;
+            if (!concat_side(vm, &a, abuf, &pa, &la)) break;
+            if (!concat_side(vm, &b, bbuf, &pb, &lb)) break;
+            if (!scratch_alloc(vm, la + lb, &off)) break;
+            memcpy(vm->scratch + off, pa, la);        // sources sit below the
+            memcpy(vm->scratch + off + la, pb, lb);   // fresh region: no overlap
+            push(vm, mk_str(1, off, la + lb));
+            break;
+        }
+
+        case OP_SYSCALL: {
+            static const uint8_t arity[RBC_SYS_COUNT] =
+                { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 3 };
+            uint8_t idx, argc;
+            if (!fetch8(vm, &idx) || !fetch8(vm, &argc)) break;
+            if (idx >= RBC_SYS_COUNT || argc != arity[idx])
+                { trap(vm, VM_TRAP_SYSCALL); break; }
+            switch (idx) {
+            case RBC_SYS_SHOW: {
+                value_t v;
+                const uint8_t *p;
+                uint16_t len;
+                char buf[32];
+                if (!pop(vm, &v)) break;
+                if (v.tag != VM_VAL_STR || !str_bytes(vm, v.u, &p, &len))
+                    { trap(vm, VM_TRAP_TYPE); break; }
+                if (len > sizeof buf - 1) len = sizeof buf - 1;  // display truncates at 5 anyway
+                memcpy(buf, p, len);
+                buf[len] = '\0';
+                vm_sys_show(buf);
+                break;
+            }
+            case RBC_SYS_POWER: {
+                value_t v;
+                if (!pop(vm, &v)) break;
+                if (v.tag == VM_VAL_INT)       vm_sys_power(v.u != 0);
+                else if (v.tag == VM_VAL_BOOL) vm_sys_power(v.u != 0);
+                else                           trap(vm, VM_TRAP_TYPE);
+                break;
+            }
+            case RBC_SYS_HOUR: case RBC_SYS_MINUTE: case RBC_SYS_SECOND:
+            case RBC_SYS_YEAR: case RBC_SYS_MONTH: case RBC_SYS_DAY:
+                push(vm, mk_int(vm_sys_time_field(idx)));
+                break;
+            case RBC_SYS_MILLIS:
+                push(vm, mk_int((int32_t)vm_sys_millis()));
+                break;
+            case RBC_SYS_BATTERY:
+                push(vm, mk_int(vm_sys_battery()));
+                break;
+            case RBC_SYS_POLL_GESTURE:
+                push(vm, mk_int(vm_sys_poll_gesture()));
+                break;
+            case RBC_SYS_TEXT_READY:
+                push(vm, mk_bool(vm_sys_text_ready()));
+                break;
+            case RBC_SYS_GET_TEXT: {
+                char buf[33];
+                uint16_t off, len = vm_sys_get_text(buf, sizeof buf);
+                if (!scratch_alloc(vm, len, &off)) break;
+                memcpy(vm->scratch + off, buf, len);
+                push(vm, mk_str(1, off, len));
+                break;
+            }
+            case RBC_SYS_SLEEP: {
+                int32_t ms;
+                if (!pop_int(vm, &ms)) break;
+                *out_wake_ms = (uint32_t)ms;   // -1 == sleep(FOREVER) == WAKE_ON_EVENT
+                return VM_SLEEP;
+            }
+            case RBC_SYS_LEN: {
+                value_t v;
+                if (!pop(vm, &v)) break;
+                if (v.tag != VM_VAL_STR) { trap(vm, VM_TRAP_TYPE); break; }
+                push(vm, mk_int((int32_t)STR_LEN(v.u)));
+                break;
+            }
+            case RBC_SYS_SUB: {
+                value_t sv;
+                int32_t start, want;
+                const uint8_t *p;
+                uint16_t slen, off;
+                if (!pop_int(vm, &want) || !pop_int(vm, &start) || !pop(vm, &sv)) break;
+                if (sv.tag != VM_VAL_STR || !str_bytes(vm, sv.u, &p, &slen))
+                    { trap(vm, VM_TRAP_TYPE); break; }
+                if (start < 0 || want < 0) { trap(vm, VM_TRAP_TYPE); break; }
+                if (slen == 0) want = 0;                  // no source to cycle
+                if ((uint32_t)want > VM_SCRATCH) { trap(vm, VM_TRAP_SCRATCH); break; }
+                if (!scratch_alloc(vm, (uint32_t)want, &off)) break;
+                for (int32_t i = 0; i < want; i++)        // cyclic window (the marquee)
+                    vm->scratch[off + i] = p[((uint32_t)start + (uint32_t)i) % slen];
+                push(vm, mk_str(1, off, (uint32_t)want));
+                break;
+            }
+            }
+            break;
+        }
+
         case OP_HALT:
             return VM_EXITED;
 
         default:
-            TRAP(VM_TRAP_BADOP);   // CALL_FN/RET (B3), SYSCALL/CONCAT (B4)
+            TRAP(VM_TRAP_BADOP);
         }
         if (vm->faulted) return VM_FAULT;
     }
