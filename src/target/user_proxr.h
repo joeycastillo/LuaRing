@@ -209,6 +209,13 @@ void on_suotar_status_change(const uint8_t suotar_event);
 void user_app_on_disconnect(struct gapc_disconnect_ind const *param);
 
 void user_app_on_connect(uint8_t conidx, struct gapc_connection_req_ind const *param);
+
+// BLE arc Task 10: the SMP ceremony hooks (wired in user_callback_config.h
+// under BLE_APP_SEC). Trust has NO script surface; these live target-side.
+void user_on_pairing_request(uint8_t conidx, struct gapc_bond_req_ind const *param);
+void user_on_tk_exch(uint8_t conidx, struct gapc_bond_req_ind const *param);
+void user_on_pairing_succeeded(uint8_t conidx);
+void user_on_encrypt_ind(uint8_t conidx, uint8_t auth_lvl);
 /**
  ****************************************************************************************
  * @brief Handles the messages that are not handled by the SDK internal mechanisms.

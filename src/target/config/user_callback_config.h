@@ -100,13 +100,16 @@ static const struct app_callbacks user_app_callbacks = {
     .app_on_svc_changed_cfg_ind         = NULL,
     .app_on_get_peer_features           = NULL,
 #if (BLE_APP_SEC)
-    .app_on_pairing_request             = default_app_on_pairing_request,
-    .app_on_tk_exch                     = default_app_on_tk_exch,
+    // Task 10: our own pairing/TK/succeeded/encrypt hooks feed sup_pair_*
+    // and the ladder; ltk_exch stays the SDK default (generates/stores the
+    // LTK -- RAM bonds here, flash in Task 11).
+    .app_on_pairing_request             = user_on_pairing_request,
+    .app_on_tk_exch                     = user_on_tk_exch,
     .app_on_irk_exch                    = NULL,
     .app_on_csrk_exch                   = NULL,
     .app_on_ltk_exch                    = default_app_on_ltk_exch,
-    .app_on_pairing_succeeded           = NULL,
-    .app_on_encrypt_ind                 = NULL,
+    .app_on_pairing_succeeded           = user_on_pairing_succeeded,
+    .app_on_encrypt_ind                 = user_on_encrypt_ind,
     .app_on_encrypt_req_ind             = NULL,
     .app_on_security_req_ind            = NULL,
     .app_on_addr_solved_ind             = NULL,

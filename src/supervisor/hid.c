@@ -5,6 +5,7 @@
 
 #include "hal/sr08_hal.h"
 #include "supervisor/hid.h"
+#include "supervisor/pairing.h"          // sup_pair_active: the window also presents HID
 #include "supervisor/script_api_sup.h"   // sapi_raise_event: a transition wakes a parked guest
 
 // The HR marker (spec §7): slots as DATA. A future non-HID emit channel
@@ -22,6 +23,7 @@ static struct {
     unsigned evq_head, evq_len;
     bool     armed;                     // 9.5: a HID guest is the active guest
     bool     hid_host_seen;             // the CURRENT link's peer engaged HID this armed session
+    bool     present;                   // Task 10: last advertised-identity latch (HID vs console)
 } h;
 
 void sup_hid_init(void) { memset(&h, 0, sizeof h); }
@@ -107,19 +109,35 @@ uint32_t sup_hid_count(uint8_t slot) { return h.count[slot]; }
 // (hardware-reference §7a), so an unscoped flag would make a later disarm
 // drop a benign console link. Set only when armed (ladder_set), captured
 // at arm for a host that grabbed the ring first, cleared on link death.
+// The advertised identity has TWO sources (Task 10): a HID guest is armed,
+// OR the pairing window is open (so a host can pair as a keyboard). Present
+// HID when either wants it; revert to console only when NEITHER does -- a
+// closing window must never drop HID out from under a running script. The
+// latch is idempotent, so this is safe to call every step.
+static void reconcile_present(void)
+{
+    bool want = h.armed || sup_pair_active();
+    if (want != h.present) {
+        h.present = want;
+        sr08_ble_hid_present(want);
+    }
+}
+
+void sup_hid_reconcile(void) { reconcile_present(); }
+
 void sup_hid_arm(void)
 {
     if (h.armed) return;
     h.armed = true;
     h.hid_host_seen = (h.ladder >= 3);   // already-subscribed host: still a HID host
-    sr08_ble_hid_present(true);          // present the grabbable HID identity
+    reconcile_present();                 // present the grabbable HID identity
 }
 
 void sup_hid_disarm(void)
 {
     if (!h.armed) return;                // non-HID guest: never touch the link
     h.armed = false;
-    sr08_ble_hid_present(false);         // back to the console identity
+    reconcile_present();                 // console again -- unless the window still wants HID
     if (h.hid_host_seen) sr08_ble_disconnect();   // a real HID host held it: drop it
     h.hid_host_seen = false;
 }

@@ -9,6 +9,7 @@
 void hid_hogpd_create_db(void);              // call from app db-init chain
 void hid_hogpd_enable(uint8_t conidx);       // call on connection
 void hid_hogpd_disconnected(void);           // ladder -> 0
+void hid_hogpd_encrypted(void);              // Task 10: link encrypted -> ladder base 2
 // Route HOGPD_* messages from the catch-rest handler; returns true if consumed.
 bool hid_hogpd_handle_msg(uint16_t msgid, const void *param);
 

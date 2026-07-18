@@ -15,6 +15,8 @@
 #include "app_easy_msg_utils.h"
 #include "gpio.h"
 #include "app_security.h"
+#include "app_easy_security.h"    // send_pairing_rsp, tk_exch (Task 10)
+#include "app_mid.h"              // app_gapc_bond_cfm_* (reject path, Task 10)
 #include "user_proxr.h"
 #include "arch.h"
 #include "arch_api.h"
@@ -50,6 +52,7 @@
 #include "supervisor/proto.h"
 #include "supervisor/supervisor.h"
 #include "supervisor/vm_guest.h"
+#include "supervisor/pairing.h"   // sup_pair_passkey/done (Task 10 ceremony)
 #include "sr08_hal_ring.h"
 
 // ------------------------------------------------------- supervisor host --
@@ -360,6 +363,58 @@ void user_app_on_connect(uint8_t conidx, struct gapc_connection_req_ind const *p
     default_app_on_connection(conidx, param);
     arch_printf("BLE Connected\r\n");
 }
+
+#if (BLE_APP_SEC)
+// ---- Task 10: the SMP ceremony. Trust has NO script surface (spec). -----
+
+// B7 (profile-agnostic window): a NEW bond is accepted ONLY inside the
+// pairing window (sr08_ring_pair_window) -- the ring is not promiscuous.
+// Bonded RE-encryption on reconnect is never gated here (that is a known
+// peer, handled by the stack + encrypt_ind below).
+void user_on_pairing_request(uint8_t conidx, struct gapc_bond_req_ind const *param)
+{
+    if (sr08_ring_pair_window()) {
+        app_easy_security_send_pairing_rsp(conidx, param);
+    } else {
+        // Window shut: refuse. A fresh GAPC_BOND_CFM (not the easy-security
+        // retained one, which only send_pairing_rsp clears) with accept=0.
+        struct gapc_bond_cfm *cfm = app_gapc_bond_cfm_pairing_rsp_msg_create(conidx);
+        cfm->accept = false;
+        app_gapc_bond_cfm_msg_send(cfm);
+    }
+}
+
+// DisplayOnly TK exchange: generate the 6-digit passkey, show it on the
+// ring (sup_pair_passkey -> the shell's alternating halves), and hand the
+// SAME value to the stack. app_sec_gen_tk() yields 100000..999999.
+void user_on_tk_exch(uint8_t conidx, struct gapc_bond_req_ind const *param)
+{
+    if (param->data.tk_type == GAP_TK_DISPLAY) {
+        uint32_t passkey = app_sec_gen_tk();
+        sup_pair_passkey(passkey);
+        app_easy_security_tk_exch(conidx, (uint8_t *)&passkey, sizeof(passkey), true);
+    } else {
+        // No display path (e.g. Just Works negotiated with a NoInputNoOutput
+        // peer): TK is zero.
+        uint32_t passkey = 0;
+        app_easy_security_tk_exch(conidx, (uint8_t *)&passkey, sizeof(passkey), true);
+    }
+}
+
+// Fresh bond concluded: close the window + the passkey display.
+void user_on_pairing_succeeded(uint8_t conidx)
+{
+    sup_pair_done();
+}
+
+// Link encrypted (a fresh pair, or a bonded reconnect with no passkey
+// shown): close the ceremony and raise the ladder base to 2 (encrypted).
+void user_on_encrypt_ind(uint8_t conidx, uint8_t auth_lvl)
+{
+    sup_pair_done();
+    hid_hogpd_encrypted();
+}
+#endif // (BLE_APP_SEC)
 
 void app_advertise_complete(const uint8_t status)
 {

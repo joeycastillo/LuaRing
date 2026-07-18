@@ -1,0 +1,25 @@
+# Task 10: the HID identity is advertised while the pairing window is open
+# (so a host can pair as a keyboard) OR while a HID script is armed. It
+# reverts to console only when NEITHER wants it -- a closing window must
+# never drop HID out from under a running script.
+#
+# the window alone presents HID:
+assert_hid_present 0
+pair
+assert_hid_present 1
+# ...and the timeout reverts to console:
+wait 61000
+assert_hid_present 0
+# a HID script arming presents HID with no window:
+push_file build/tests/hid_arm.rbc
+run
+assert_hid_present 1
+# open the window while the script runs, then let it time out: HID stays
+# (the OR -- the script still wants it):
+pair
+assert_hid_present 1
+wait 61000
+assert_hid_present 1
+# terminate the script -- now nothing wants HID -> console:
+stop
+assert_hid_present 0

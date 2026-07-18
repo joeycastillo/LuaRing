@@ -179,6 +179,19 @@ int main(int argc, char **argv)
                          n, sim_ble_disconnects());
             }
 
+        } else if (strcmp(verb, "assert_hid_present") == 0) {
+            // Task 10: sim-only observable of the advertised identity latch
+            // (HID vs console) -- harness verb, the ring has no such probe.
+            int want;
+            if (sscanf(p, "assert_hid_present %d", &want) != 1 || (want != 0 && want != 1)) {
+                snprintf(reply, sizeof reply, "ERR assert_hid_present needs 0|1");
+            } else if ((int)sim_ble_hid_present() == want) {
+                snprintf(reply, sizeof reply, "OK assert_hid_present");
+            } else {
+                snprintf(reply, sizeof reply, "ERR assert_hid_present expected %d actual %d",
+                         want, (int)sim_ble_hid_present());
+            }
+
         } else {
             sr08_proto_handle_line(p, reply, sizeof reply);
         }

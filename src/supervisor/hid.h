@@ -30,4 +30,9 @@ void sup_hid_arm(void);      // idempotent; first call presents the identity
 void sup_hid_disarm(void);   // S6: revert identity + (if a host engaged) disconnect
 bool sup_hid_armed(void);
 
+// Task 10: recompute the advertised identity (HID while a guest is armed OR
+// the pairing window is open). Called once per supervisor step so a window
+// opening/closing flips the identity even with no guest change.
+void sup_hid_reconcile(void);
+
 #endif

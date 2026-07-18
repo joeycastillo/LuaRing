@@ -157,6 +157,7 @@ void sr08_ble_disconnect(void)
 }
 
 unsigned sim_ble_disconnects(void) { return sim.ble_disconnects; }
+bool     sim_ble_hid_present(void) { return sim.ble_hid_present; }
 
 // -- puppet strings -------------------------------------------
 void sim_clock_advance(uint32_t ms)  { sim.now_ms += ms; }

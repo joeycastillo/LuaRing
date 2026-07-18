@@ -65,6 +65,7 @@ static const uint8_t REPORT_MAP[] = {
 
 static uint8_t s_conidx;
 static bool    s_connected;
+static uint8_t s_base = 1;   // Task 10: connected-link base level (1 plain, 2 encrypted)
 
 // -- DB creation: mirror app_customs.c's GAPM_PROFILE_TASK_ADD_CMD. The
 // framework calls this from the app_db_init walk (user_prf_funcs entry).
@@ -102,6 +103,7 @@ void hid_hogpd_enable(uint8_t conidx)
 {
     s_conidx    = conidx;
     s_connected = true;
+    s_base      = 1;         // fresh link: plain until encrypt_ind bumps it
     sup_hid_ladder_set(1);   // connected; encryption (Task 10) -> 2, subscribe -> 3
 
     struct hogpd_enable_req *req =
@@ -115,7 +117,16 @@ void hid_hogpd_enable(uint8_t conidx)
 void hid_hogpd_disconnected(void)
 {
     s_connected = false;
+    s_base      = 1;         // next link starts plain
     sup_hid_ladder_set(0);
+}
+
+// Task 10: the link encrypted. Raise the base level so an unsubscribe
+// while encrypted drops to 2 (not 1), and bump the ladder now.
+void hid_hogpd_encrypted(void)
+{
+    s_base = 2;
+    sup_hid_ladder_set(2);
 }
 
 // -- 9.6 trapdoor: dynamic identity + supervisor-issued disconnect. -----
@@ -221,7 +232,7 @@ bool hid_hogpd_handle_msg(uint16_t msgid, const void *param)
         // Slot-0 (keyboard) input-report notification is the readiness proxy
         // (spec B3): bit HOGPD_CFG_REPORT_NTF_EN << report_idx, report_idx 0.
         bool subscribed = (ind->ntf_cfg[0] & HOGPD_CFG_REPORT_NTF_EN) != 0;
-        sup_hid_ladder_set(subscribed ? 3 : (s_connected ? 1 : 0));
+        sup_hid_ladder_set(subscribed ? 3 : (s_connected ? s_base : 0));
         return true;
     }
     case HOGPD_PROTO_MODE_REQ_IND: {

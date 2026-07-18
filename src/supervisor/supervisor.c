@@ -249,6 +249,8 @@ void supervisor_step(void)
         sapi_raise_event();                  // wake the shell to re-render
     }
 
+    sup_hid_reconcile();   // Task 10: window open/close flips the HID identity
+
     if (sapi_take_event() || deadline_due())
         pump_guest();
 }

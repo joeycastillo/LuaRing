@@ -374,7 +374,11 @@ static const struct default_handlers_configuration  user_default_hnd_conf = {
     // Possible values:
     //  - DEF_SEC_REQ_NEVER
     //  - DEF_SEC_REQ_ON_CONNECT
-    .security_request_scenario = DEF_SEC_REQ_NEVER
+    // Task 10: nudge the peer to encrypt on connect so a bonded host
+    // re-encrypts immediately on reconnect (ladder -> 2). Harmless on the
+    // console link: the CLI declines and the connection persists (our
+    // console/SUOTA characteristics carry no encryption permission).
+    .security_request_scenario = DEF_SEC_REQ_ON_CONNECT
 };
 
 /*
@@ -481,6 +485,13 @@ static const struct central_configuration user_central_conf = {
  *
  ****************************************************************************************
  */
+// BLE arc B7/Task 10: DisplayOnly yields passkey pairing against hosts with
+// a keyboard (the ring shows the 6-digit key, the Mac types it) and
+// negotiates down to Just Works elsewhere. Bond + MITM. The struct below
+// honors these overrides via its #if defined chain.
+#define USER_CFG_FEAT_IO_CAP    GAP_IO_CAP_DISPLAY_ONLY
+#define USER_CFG_FEAT_AUTH_REQ  (GAP_AUTH_BOND | GAP_AUTH_MITM)
+
 static const struct security_configuration user_security_conf = {
     // IO Capabilities
     #if defined (USER_CFG_FEAT_IO_CAP)

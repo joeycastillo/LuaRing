@@ -56,8 +56,9 @@
 
 /****************************************************************************************************************/
 /* Enables the BLE security functionality in TASK_APP. If not defined BLE security related code is compiled out.*/
+/* BLE arc Task 10: SMP on -- windowed DisplayOnly passkey pairing, bonds (RAM here, flash in Task 11).         */
 /****************************************************************************************************************/
-#undef CFG_APP_SECURITY
+#define CFG_APP_SECURITY
 
 /****************************************************************************************************************/
 /* Enables WatchDog timer.                                                                                      */
