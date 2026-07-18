@@ -401,9 +401,13 @@ void user_on_tk_exch(uint8_t conidx, struct gapc_bond_req_ind const *param)
     }
 }
 
-// Fresh bond concluded: close the window + the passkey display.
+// Fresh bond concluded: show a done-class confirmation and close the
+// window. The status is set BEFORE the close so the supervisor's window-
+// close restore (which only rewrites "PAIr") leaves "done" standing.
+// encrypt_ind stays message-less, so bonded RE-connects don't flash it.
 void user_on_pairing_succeeded(uint8_t conidx)
 {
+    supervisor_status_set("done", SR08_LIGHT_OK);
     sup_pair_done();
 }
 

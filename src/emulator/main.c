@@ -179,6 +179,13 @@ int main(int argc, char **argv)
                          n, sim_ble_disconnects());
             }
 
+        } else if (strcmp(verb, "pair_done") == 0) {
+            // Mimics the target's pairing-success close (encrypt_ind ->
+            // sup_pair_done): the window closes WITHOUT a timeout, and the
+            // supervisor must still restore the status off "PAIr".
+            sup_pair_done();
+            snprintf(reply, sizeof reply, "OK pair_done");
+
         } else if (strcmp(verb, "assert_hid_present") == 0) {
             // Task 10: sim-only observable of the advertised identity latch
             // (HID vs console) -- harness verb, the ring has no such probe.

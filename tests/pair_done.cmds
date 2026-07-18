@@ -1,0 +1,11 @@
+# The pairing window must restore the status when it closes on SUCCESS
+# (sup_pair_done), not only on the 60 s timeout -- else "PAIr" outlives a
+# completed bond forever (bench-found 2026-07-18: the window closed early
+# on success, so the timeout edge that used to restore the text never came).
+pair
+assert_display 1F3F101800
+# a completed bond closes the window early; the status must go back to READY
+# (on the ring the pairing-success callback also shows "done" first -- that
+# survives because the restore only rewrites "PAIr"):
+pair_done
+assert_display 185B3F7C6E
