@@ -1,0 +1,16 @@
+# the ANCS dress rehearsal: a pushed title marquees, tap dismisses, the
+# next push revives. Transport = console text verb; script shape = the
+# future ANCS API (spec §7). Bench form: sr08 verb "text MOM CALLING".
+push_file build/notif.rbc
+run
+assert_display 107C525B00
+text MOM CALLING
+wait 40
+assert_display 3778370058
+wait 250
+assert_display 783700583F
+touch
+assert_display 107C525B00
+text OK
+wait 40
+assert_display 783B000000

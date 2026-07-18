@@ -1,0 +1,15 @@
+# the POC end-to-end: tap = PageDown click, long tap = PageUp click;
+# media.lua proves slot 1 and the second usage page.
+ble_set 3
+push_file build/clicker.rbc
+run
+touch
+assert_hid 0 00 00
+assert_hid_count 0 2
+touch 700
+assert_hid_count 0 4
+push_file build/media.rbc
+run
+touch
+assert_hid 1 00 00
+assert_hid_count 1 2
