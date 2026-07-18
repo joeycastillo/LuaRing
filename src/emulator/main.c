@@ -149,6 +149,13 @@ int main(int argc, char **argv)
                 snprintf(reply, sizeof reply, "ERR ble_set needs 0..3");
             }
 
+        } else if (strcmp(verb, "ble_txhold") == 0) {
+            char m[4] = "";
+            (void)sscanf(p, "ble_txhold %3s", m);
+            if (strcmp(m, "on") == 0)       { sim_ble_txhold(true);  snprintf(reply, sizeof reply, "OK ble_txhold"); }
+            else if (strcmp(m, "off") == 0) { sim_ble_txhold(false); snprintf(reply, sizeof reply, "OK ble_txhold"); }
+            else snprintf(reply, sizeof reply, "ERR ble_txhold needs on|off");
+
         } else {
             sr08_proto_handle_line(p, reply, sizeof reply);
         }

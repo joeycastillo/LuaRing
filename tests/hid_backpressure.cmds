@@ -1,0 +1,14 @@
+# B5: a held wire (no tx completions) fills the in-flight cap at 2; the
+# burst script sees exactly 2 accepts and RETURNS (shows n2) — never a
+# stall. Releasing the hold drains the cap and frees the wire, so the
+# rerun's five sends all land (count persists across runs: 2 + 5 = 7).
+# Backpressure is a value, not a stall.
+ble_set 3
+ble_txhold on
+push_file build/tests/hid_burst.rbc
+run
+assert_hid_count 0 2
+assert_display 385D000000
+ble_txhold off
+run
+assert_hid_count 0 7
