@@ -28,3 +28,13 @@ run
 i2c_seed 18 20 57
 push_file build/tests/clean_exit.rbc
 assert_i2c 18 20 00
+# stop (console halt) — the fifth termination path. start re-inits, never
+# resumes, so stop is a termination; bench 2026-07-18 caught it leaking a
+# converting accel on a "stopped" ring:
+push_file build/tests/show_hi.rbc
+run
+i2c_seed 18 20 57
+i2c_seed 44 01 ff
+stop
+assert_i2c 18 20 00
+assert_i2c 44 01 00

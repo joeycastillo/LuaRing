@@ -437,7 +437,18 @@ sr08_i2c_status_t sr08_i2c_xfer(uint8_t addr, const uint8_t *w, uint8_t wlen,
     sr08_i2c_status_t st = SR08_I2C_OK;
     i2c_abort_t abrt = I2C_ABORT_NONE;
     if (wlen) {
-        i2c_master_transmit_buffer_sync(w, wlen, &abrt, I2C_F_NONE);
+        /* A pure write must ride the wire out before the disable below:
+           the SDK sync call returns on FIFO enqueue, not completion, and
+           disabling mid-transfer flushes the FIFO — every write becomes
+           an ACKed no-op (bench 2026-07-18). Write+read legs are already
+           serialized by the receive poll. A data NACK can latch after
+           the SDK's per-byte sampling window: re-sample once idle. */
+        i2c_master_transmit_buffer_sync(w, wlen, &abrt,
+                                        rlen ? I2C_F_NONE : I2C_F_WAIT_FOR_STOP);
+        if (!rlen && abrt == I2C_ABORT_NONE) {
+            abrt = i2c_get_abort_source();
+            if (abrt != I2C_ABORT_NONE) i2c_reset_int_tx_abort();
+        }
         st = abort_to_status(abrt);
     }
     if (st == SR08_I2C_OK && rlen) {

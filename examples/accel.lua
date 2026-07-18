@@ -1,8 +1,9 @@
 -- accel.lua — live SC7A20 axes over the raw bus (the i2c arc flagship,
 -- spec §3). Also the accel's living documentation: every register this
 -- platform knows about the part is written here, in script.
--- Tap cycles X -> Y -> Z; ~30 Hz display; values in raw counts // 16
--- (12-bit left-justified -> ±2048 at ±2g, ~1024 = 1 g).
+-- Tap cycles X -> Y -> Z; ~30 Hz display; values in centi-g (X-100 =
+-- -1.00 g), so a resting gravity axis always fits the 5-glyph panel
+-- ("X-1024" in raw counts would truncate to a misleading "X-102").
 local AXES = "XYZ"
 local axis = 0
 
@@ -32,8 +33,8 @@ while true do
   else
     local v = hi * 256 + lo
     if v >= 32768 then v = v - 65536 end       -- sign
-    v = v // 16                                -- 12-bit left-justified
-    show(sub(AXES, axis, 1) .. v)              -- "X1023" / "Y-87"
+    v = v * 100 // 16384                       -- left-justified ±2g -> centi-g
+    show(sub(AXES, axis, 1) .. v)              -- "Z100" / "Y-13"
   end
   sleep(33)
 end
