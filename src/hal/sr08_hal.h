@@ -1,4 +1,4 @@
-// sr08_hal.h — supervisor <-> hardware. v1 (i2c arc; v0 Phase 2).
+// sr08_hal.h — supervisor <-> hardware. v3 (ble arc; v1 i2c arc; v0 Phase 2).
 // Only the supervisor includes this; only sr08_hal_*.c sees vendor headers.
 #ifndef SR08_HAL_H
 #define SR08_HAL_H
@@ -58,5 +58,10 @@ sr08_i2c_status_t sr08_i2c_xfer(uint8_t addr, const uint8_t *w, uint8_t wlen,
                                 uint8_t *r, uint8_t rlen);
 bool sr08_i2c_recover(void);   // nine clocks + STOP; true if lines idle high after
 bool sr08_p30_read(void);      // the mystery wire (hardware-reference §8/§9)
+
+// -- BLE HID port (arc B9): implemented per host. Emit hands one 2-byte
+// report to the radio layer; false = the host side can't take it (the
+// supervisor's ladder/cap gates sit ABOVE this call). Must never block.
+bool sr08_hid_emit(uint8_t slot, uint8_t a, uint8_t b);
 
 #endif

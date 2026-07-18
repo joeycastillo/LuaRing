@@ -3,6 +3,7 @@
 
 #include "hal/sr08_hal.h"
 #include "emulator/sr08_hal_sim.h"
+#include "supervisor/hid.h"   // sim host feeds supervisor hooks (console precedent)
 
 #define TOUCH_QUEUE_CAP 8u
 
@@ -19,6 +20,8 @@ static struct {
     uint8_t accel_shadow[6];   // pending OUT bank; visible only after a 0x28 touch
     int  i2c_wedge;   // 0 off, 1 soft (recover clears), 2 hard (recover fails)
     bool p30;
+    int  ble_held;    // reports enqueued while the wire is held (Task 4)
+    bool ble_txhold;  // true = defer tx completions until released
 } sim;
 
 void sr08_hal_init(void)
@@ -116,6 +119,25 @@ bool sr08_i2c_recover(void)
 }
 
 bool sr08_p30_read(void) { return sim.p30; }
+
+// -- BLE HID emit: the sim wire. Capture is supervisor-side truth
+// (sup_hid records last/count), so this only models completion timing:
+// instant unless the wire is held (Task 4's backpressure drill).
+bool sr08_hid_emit(uint8_t slot, uint8_t a, uint8_t b)
+{
+    (void)slot; (void)a; (void)b;      // capture is supervisor-side truth
+    if (sim.ble_txhold) sim.ble_held++;
+    else                sup_hid_tx_done();   // wire completes instantly
+    return true;
+}
+
+void sim_ble_txhold(bool hold)
+{
+    sim.ble_txhold = hold;
+    if (!hold) {
+        while (sim.ble_held > 0) { sup_hid_tx_done(); sim.ble_held--; }
+    }
+}
 
 // -- puppet strings -------------------------------------------
 void sim_clock_advance(uint32_t ms)  { sim.now_ms += ms; }

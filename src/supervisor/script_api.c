@@ -6,6 +6,7 @@
 #include "hal/sr08_hal.h"
 #include "supervisor/clock.h"
 #include "supervisor/font.h"
+#include "supervisor/hid.h"
 #include "supervisor/script_api_sup.h"
 #include "supervisor/tuning.h"
 
@@ -206,7 +207,6 @@ bool sapi_battery_force(uint16_t *out_mv)
     return done;
 }
 
-// BLE arc Task 1 placeholder: real seam lands with supervisor/hid.c (Task 3).
-bool    script_hid(uint8_t slot, uint8_t a, uint8_t b)
-{ (void)slot; (void)a; (void)b; return false; }
-int32_t script_ble(void) { return 0; }
+// -- BLE: the waist (B2). All gating lives in sup_hid; this is a wire. --
+bool    script_hid(uint8_t slot, uint8_t a, uint8_t b) { return sup_hid_send(slot, a, b); }
+int32_t script_ble(void) { return sup_hid_ladder(); }

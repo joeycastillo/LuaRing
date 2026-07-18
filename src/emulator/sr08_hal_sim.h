@@ -11,5 +11,6 @@ void sim_set_battery_mv(uint16_t mv);
 void sim_i2c_seed(uint8_t addr, uint8_t reg, uint8_t val);
 void sim_i2c_wedge(int mode);      // 0 off, 1 soft, 2 hard
 void sim_p30_set(bool level);
+void sim_ble_txhold(bool hold);   // hold completions; release flushes (Task 4)
 
 #endif

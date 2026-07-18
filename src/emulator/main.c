@@ -7,6 +7,7 @@
 
 #include "hal/sr08_hal.h"
 #include "emulator/sr08_hal_sim.h"
+#include "supervisor/hid.h"
 #include "supervisor/proto.h"
 #include "supervisor/supervisor.h"
 #include "emulator/render.h"
@@ -137,6 +138,15 @@ int main(int argc, char **argv)
                 snprintf(reply, sizeof reply, "OK p30_set");
             } else {
                 snprintf(reply, sizeof reply, "ERR p30_set needs 0|1");
+            }
+
+        } else if (strcmp(verb, "ble_set") == 0) {
+            int lv;
+            if (sscanf(p, "ble_set %d", &lv) == 1 && lv >= 0 && lv <= 3) {
+                sup_hid_ladder_set(lv);
+                snprintf(reply, sizeof reply, "OK ble_set");
+            } else {
+                snprintf(reply, sizeof reply, "ERR ble_set needs 0..3");
             }
 
         } else {

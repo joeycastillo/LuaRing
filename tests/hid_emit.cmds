@@ -1,0 +1,26 @@
+# B3/B5 emit path: at ladder 3 a tap lands press+release on slot 0; at
+# ladder 0 the same script's sends return false and nothing is captured.
+ble_set 3
+push_file build/tests/hid_tap.rbc
+run
+assert_hid_count 0 0
+touch
+assert_hid 0 00 00
+assert_hid_count 0 2
+touch
+assert_hid_count 0 4
+# not-ready is a value, not a trap: drop the ladder, tap again, count holds.
+ble_set 0
+touch
+assert_hid_count 0 4
+status
+# hid_ready sees the ladder:
+ble_set 3
+push_file build/tests/hid_ready.rbc
+run
+assert_display 6F78000000
+# ...and at ladder 0 the same script shows the wait branch.
+ble_set 0
+push_file build/tests/hid_ready.rbc
+run
+assert_display 7E3F105A00

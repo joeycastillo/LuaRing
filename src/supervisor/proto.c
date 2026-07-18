@@ -7,6 +7,7 @@
 #include "hal/sr08_hal.h"
 #include "supervisor/clock.h"
 #include "supervisor/guest.h"
+#include "supervisor/hid.h"
 #include "supervisor/proto.h"
 #include "supervisor/script_api_sup.h"
 #include "supervisor/supervisor.h"
@@ -236,23 +237,26 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
                 // The fault parked the VM and returned to the shell; the
                 // diagnosis must survive the trip (interim §4).
                 snprintf(reply, cap,
-                         "OK status guest=shell text=%s light=fault kind=%d pc=%u line=%u",
+                         "OK status guest=shell text=%s light=fault kind=%d pc=%u line=%u ble=%d",
                          supervisor_status_text(), vm_guest_fault_kind(),
                          (unsigned)vm_guest_fault_pc(),
-                         (unsigned)supervisor_status_line());
+                         (unsigned)supervisor_status_line(),
+                         (int)sup_hid_ladder());
             } else {
-                snprintf(reply, cap, "OK status guest=shell text=%s light=%s",
-                         supervisor_status_text(), lights[supervisor_status_light()]);
+                snprintf(reply, cap, "OK status guest=shell text=%s light=%s ble=%d",
+                         supervisor_status_text(), lights[supervisor_status_light()],
+                         (int)sup_hid_ladder());
             }
         } else {
             vm_result_t r = vm_guest_last_result();
             static const char *names[] = { "sleep", "slice", "exited", "fault" };
             snprintf(reply, cap,
-                     "OK status guest=vm text=%s light=%s result=%s kind=%d pc=%u line=%u",
+                     "OK status guest=vm text=%s light=%s result=%s kind=%d pc=%u line=%u ble=%d",
                      supervisor_status_text(), lights[supervisor_status_light()],
                      names[r], vm_guest_fault_kind(),
                      (unsigned)vm_guest_fault_pc(),
-                     (unsigned)supervisor_status_line());
+                     (unsigned)supervisor_status_line(),
+                     (int)sup_hid_ladder());
         }
 
     } else if (strcmp(verb, "clk") == 0) {
@@ -324,6 +328,34 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
         } else {
             snprintf(reply, cap, "ERR assert_i2c expected %02X actual %s %02X",
                      wantv, got, v);
+        }
+
+    } else if (strcmp(verb, "assert_hid") == 0) {
+        // assert_hid <slot> <hex2> <hex2> — last report handed to the radio
+        char b3[8] = "";
+        (void)sscanf(line, "%*s %*s %*s %7s", b3);
+        uint8_t slot, ea, eb, got[2];
+        if (!parse_hex_byte(a1, &slot) || slot >= 2 ||
+            !parse_hex_byte(a2, &ea) || !parse_hex_byte(b3, &eb)) {
+            snprintf(reply, cap, "ERR assert_hid needs <slot> <hex2> <hex2>");
+        } else {
+            sup_hid_last(slot, got);
+            if (got[0] == ea && got[1] == eb)
+                snprintf(reply, cap, "OK assert_hid");
+            else
+                snprintf(reply, cap, "ERR assert_hid slot %u expected %02X %02X actual %02X %02X",
+                         slot, ea, eb, got[0], got[1]);
+        }
+
+    } else if (strcmp(verb, "assert_hid_count") == 0) {
+        unsigned slot, n;
+        if (sscanf(line, "%*s %u %u", &slot, &n) != 2 || slot >= 2) {
+            snprintf(reply, cap, "ERR assert_hid_count needs <slot> <n>");
+        } else if (sup_hid_count((uint8_t)slot) == n) {
+            snprintf(reply, cap, "OK assert_hid_count");
+        } else {
+            snprintf(reply, cap, "ERR assert_hid_count slot %u expected %u actual %u",
+                     slot, n, (unsigned)sup_hid_count((uint8_t)slot));
         }
 
     } else if (strcmp(verb, "p30") == 0) {

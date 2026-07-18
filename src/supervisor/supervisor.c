@@ -5,6 +5,7 @@
 #include "supervisor/clock.h"
 #include "supervisor/gesture.h"
 #include "supervisor/guest.h"
+#include "supervisor/hid.h"
 #include "supervisor/loader.h"
 #include "supervisor/script_api_sup.h"
 #include "supervisor/shell.h"
@@ -120,6 +121,7 @@ void supervisor_init(void)
     gesture_init();
     clock_init();
     sapi_init();
+    sup_hid_init();
     sapi_i2c_quiesce();   // S6: boot from a known bus state
     active_guest->init();
     pump_guest();
