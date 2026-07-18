@@ -22,6 +22,7 @@ static struct {
     bool p30;
     int  ble_held;    // reports enqueued while the wire is held (Task 4)
     bool ble_txhold;  // true = defer tx completions until released
+    bool pair_window; // B7 pairing gate state (observability only)
 } sim;
 
 void sr08_hal_init(void)
@@ -138,6 +139,8 @@ void sim_ble_txhold(bool hold)
         while (sim.ble_held > 0) { sup_hid_tx_done(); sim.ble_held--; }
     }
 }
+
+void sr08_pair_window_set(bool open) { sim.pair_window = open; }
 
 // -- puppet strings -------------------------------------------
 void sim_clock_advance(uint32_t ms)  { sim.now_ms += ms; }

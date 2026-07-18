@@ -64,4 +64,8 @@ bool sr08_p30_read(void);      // the mystery wire (hardware-reference §8/§9)
 // supervisor's ladder/cap gates sit ABOVE this call). Must never block.
 bool sr08_hid_emit(uint8_t slot, uint8_t a, uint8_t b);
 
+// Pairing gate (B7): while open the stack accepts pairing requests;
+// bonded-link re-encryption is never gated by this.
+void sr08_pair_window_set(bool open);
+
 #endif

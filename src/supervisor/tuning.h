@@ -19,6 +19,9 @@
 // (800 ms read as too quick on the bench, 2026-07-17.)
 #define SR08_SHELL_FLASH_MS 1000u
 
+// B7: how long the ring stays pairable after the door opens.
+#define SR08_PAIR_WINDOW_MS 60000u
+
 // VM ops per slice (Phase 5, spec §9): the D7 radio guarantee — control
 // returns to the supervisor at most this many ops after it leaves, no
 // matter what the guest does. Conservative default; tune on the bench.

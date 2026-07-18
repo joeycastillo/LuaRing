@@ -8,6 +8,7 @@
 #include "supervisor/clock.h"
 #include "supervisor/guest.h"
 #include "supervisor/hid.h"
+#include "supervisor/pairing.h"
 #include "supervisor/proto.h"
 #include "supervisor/script_api_sup.h"
 #include "supervisor/supervisor.h"
@@ -373,6 +374,13 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
             snprintf(reply, cap, "ERR assert_p30 expected %d actual %d",
                      (int)want, (int)sr08_p30_read());
         }
+
+    } else if (strcmp(verb, "pair") == 0) {
+        // B7: open the pairing window from the console (the bench door).
+        sup_pair_open();
+        supervisor_status_set("PAIr", SR08_LIGHT_OK);
+        sapi_raise_event();
+        snprintf(reply, cap, "OK pair");
 
     } else {
         snprintf(reply, cap, "ERR unknown verb \"%s\"", verb);

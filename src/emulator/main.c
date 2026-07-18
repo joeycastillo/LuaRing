@@ -8,6 +8,7 @@
 #include "hal/sr08_hal.h"
 #include "emulator/sr08_hal_sim.h"
 #include "supervisor/hid.h"
+#include "supervisor/pairing.h"
 #include "supervisor/proto.h"
 #include "supervisor/supervisor.h"
 #include "emulator/render.h"
@@ -155,6 +156,15 @@ int main(int argc, char **argv)
             if (strcmp(m, "on") == 0)       { sim_ble_txhold(true);  snprintf(reply, sizeof reply, "OK ble_txhold"); }
             else if (strcmp(m, "off") == 0) { sim_ble_txhold(false); snprintf(reply, sizeof reply, "OK ble_txhold"); }
             else snprintf(reply, sizeof reply, "ERR ble_txhold needs on|off");
+
+        } else if (strcmp(verb, "ble_passkey") == 0) {
+            unsigned k;
+            if (sscanf(p, "ble_passkey %u", &k) == 1 && k <= 999999u) {
+                sup_pair_passkey(k);
+                snprintf(reply, sizeof reply, "OK ble_passkey");
+            } else {
+                snprintf(reply, sizeof reply, "ERR ble_passkey needs 0..999999");
+            }
 
         } else {
             sr08_proto_handle_line(p, reply, sizeof reply);

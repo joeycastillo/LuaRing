@@ -9,6 +9,7 @@
 #include <stdio.h>
 
 #include "api/sr08_script_api.h"
+#include "supervisor/pairing.h"
 #include "supervisor/shell.h"
 #include "supervisor/supervisor.h"
 #include "supervisor/tuning.h"
@@ -22,6 +23,7 @@ static uint32_t     woke_at;
 static bool         rerun_request;
 static uint8_t      page;           // 0 = run ?, 1 = PAIr?
 static bool         pair_request;
+static bool         pair_shown;      // ceremony was on last step (falling-edge wake)
 
 bool shell_take_rerun(void)
 {
@@ -52,6 +54,12 @@ static void render(void)
         script_show_text(page == 0 ? "run ?" : "PAIr?");
         return;
     }
+    // B7 overlay: the ceremony owns the text while the window is open.
+    char pbuf[6];
+    if (mode == SHELL_STATUS && sup_pair_render(script_millis(), pbuf)) {
+        script_show_text(pbuf);
+        return;
+    }
     if (alternating() && (script_millis() / SR08_SHELL_FLASH_MS) % 2u) {
         char buf[6];
         uint16_t line = supervisor_status_line();
@@ -72,6 +80,7 @@ static void shell_init(void)
     rerun_request = false;
     page = 0;
     pair_request = false;
+    pair_shown = false;
     script_display_power(true);
     render();
 }
@@ -103,6 +112,19 @@ static uint32_t shell_step(void)
         woke_at = now;                       // any input re-arms the window
     }
 
+    // B7: the ceremony holds the display awake while its window is open,
+    // and on the falling edge (timeout or bond concluded) re-arms the wake
+    // so the shell shows the news (READY) rather than snapping to black on
+    // a stale passkey frame.
+    if (sup_pair_active()) {
+        woke_at = now;
+        pair_shown = true;
+    } else if (pair_shown) {
+        pair_shown = false;
+        awake = true;
+        woke_at = now;
+    }
+
     if (awake && (uint32_t)(now - woke_at) >= SR08_SHELL_WAKE_MS) {
         awake = false;
         mode = SHELL_STATUS;
@@ -112,7 +134,7 @@ static uint32_t shell_step(void)
     if (!awake) return GUEST_WAKE_ON_EVENT;
     render();
     uint32_t nap = SR08_SHELL_WAKE_MS - (uint32_t)(now - woke_at);
-    if (alternating()) {
+    if (alternating() || sup_pair_active()) {
         uint32_t to_beat = SR08_SHELL_FLASH_MS - now % SR08_SHELL_FLASH_MS;
         if (to_beat < nap) nap = to_beat;
     }

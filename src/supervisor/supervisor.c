@@ -7,6 +7,7 @@
 #include "supervisor/guest.h"
 #include "supervisor/hid.h"
 #include "supervisor/loader.h"
+#include "supervisor/pairing.h"
 #include "supervisor/script_api_sup.h"
 #include "supervisor/shell.h"
 #include "supervisor/supervisor.h"
@@ -98,8 +99,10 @@ static void pump_guest(void)
             supervisor_status_set("run", SR08_LIGHT_NONE);
             supervisor_set_guest(&VM_GUEST);
         }
-        if (shell_take_pair())
-            supervisor_status_set("PAIr", SR08_LIGHT_OK);   // Task 7: opens the window
+        if (shell_take_pair()) {
+            sup_pair_open();
+            supervisor_status_set("PAIr", SR08_LIGHT_OK);
+        }
         return;
     }
     if (active_guest != &VM_GUEST) return;
@@ -124,6 +127,7 @@ void supervisor_init(void)
     clock_init();
     sapi_init();
     sup_hid_init();
+    sup_pair_init();
     sapi_i2c_quiesce();   // S6: boot from a known bus state
     active_guest->init();
     pump_guest();
@@ -230,6 +234,15 @@ void supervisor_step(void)
     while (gesture_poll(&g)) sapi_forward_gesture(g);
 
     sapi_tick();
+
+    if (sup_pair_tick(sr08_now_ms())) {
+        // The ceremony text must not outlive the window. status.text
+        // stores what was passed (uppercasing happens at render), so the
+        // literal here matches the "PAIr" we set, case and all.
+        if (strcmp(supervisor_status_text(), "PAIr") == 0)
+            supervisor_status_set("READY", SR08_LIGHT_OK);
+        sapi_raise_event();                  // wake the shell to re-render
+    }
 
     if (sapi_take_event() || deadline_due())
         pump_guest();

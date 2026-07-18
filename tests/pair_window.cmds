@@ -1,0 +1,15 @@
+# B7: the verb opens the window (PAIr + green); a passkey alternates
+# halves on the flash beat (483 left / 902 right); timeout restores
+# READY. Wait units are ms of sim time.
+pair
+assert_icons 0 1
+assert_display 1F3F101800
+ble_passkey 483902
+assert_display 2E7F6D0000
+wait 1000
+assert_display 00006F775D
+wait 1000
+assert_display 2E7F6D0000
+wait 61000
+assert_display 185B3F7C6E
+status
