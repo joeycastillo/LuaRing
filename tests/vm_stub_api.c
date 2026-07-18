@@ -73,3 +73,17 @@ bool script_i2c_write(uint8_t addr, uint8_t reg, uint8_t val)
 }
 
 bool script_p30(void) { return stub_p30; }
+
+bool    stub_hid_ok = true;
+uint8_t stub_hid_slot, stub_hid_a, stub_hid_b;
+int     stub_hid_calls;
+int32_t stub_ble = 3;
+
+bool script_hid(uint8_t slot, uint8_t a, uint8_t b)
+{
+    stub_hid_slot = slot; stub_hid_a = a; stub_hid_b = b;
+    stub_hid_calls++;
+    return stub_hid_ok;
+}
+
+int32_t script_ble(void) { return stub_ble; }

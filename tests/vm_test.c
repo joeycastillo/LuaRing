@@ -332,6 +332,10 @@ extern int32_t  stub_i2c_result;
 extern bool     stub_i2c_write_ok;
 extern uint8_t  stub_i2c_addr, stub_i2c_reg, stub_i2c_val;
 extern bool     stub_p30;
+extern bool     stub_hid_ok;
+extern uint8_t  stub_hid_slot, stub_hid_a, stub_hid_b;
+extern int      stub_hid_calls;
+extern int32_t  stub_ble;
 
 static void test_syscalls(void)
 {
@@ -861,6 +865,79 @@ static void test_i2c_syscalls(void)
     puts("OK i2c syscalls");
 }
 
+static void test_hid_syscalls(void)
+{
+    vm_t vm;
+    uint8_t blob[128];
+    const char *err;
+    uint32_t wake;
+
+    // hid: args arrive slot,a,b; bool verdict lands on the stack.
+    stub_hid_ok = true; stub_hid_calls = 0;
+    uint8_t hd[] = { OP_PUSH_I8, 0, OP_PUSH_I8, 0x08, OP_PUSH_I8, 0x19,
+                     OP_SYSCALL, RBC_SYS_HID, 3,
+                     OP_STORE_GLOBAL, 0, 0, OP_HALT };
+    size_t n = build(blob, hd, sizeof hd, 1, 8, NULL, 0, 0);
+    assert(vm_load(&vm, blob, n, &err));
+    assert(vm_run(&vm, 64, 0, &wake) == VM_EXITED);
+    assert(vm.globals[0].tag == VM_VAL_BOOL && vm.globals[0].u == 1);
+    assert(stub_hid_slot == 0 && stub_hid_a == 0x08 && stub_hid_b == 0x19);
+    assert(stub_hid_calls == 1);
+
+    // backpressure comes through as false, no trap (B5: a VALUE).
+    stub_hid_ok = false;
+    assert(vm_load(&vm, blob, n, &err));
+    assert(vm_run(&vm, 64, 0, &wake) == VM_EXITED);
+    assert(vm.globals[0].tag == VM_VAL_BOOL && vm.globals[0].u == 0);
+    stub_hid_ok = true;
+
+    // ble: no args, int ladder.
+    stub_ble = 3;
+    uint8_t bl[] = { OP_SYSCALL, RBC_SYS_BLE, 0,
+                     OP_STORE_GLOBAL, 0, 0, OP_HALT };
+    n = build(blob, bl, sizeof bl, 1, 8, NULL, 0, 0);
+    assert(vm_load(&vm, blob, n, &err));
+    assert(vm_run(&vm, 64, 0, &wake) == VM_EXITED);
+    assert(vm.globals[0].tag == VM_VAL_INT && (int32_t)vm.globals[0].u == 3);
+
+    // computed slot 2 (1+1) traps SYSCALL (spec B3 range: slot 0..1).
+    uint8_t oor[] = { OP_PUSH_I8, 1, OP_PUSH_I8, 1, OP_ADD,
+                      OP_PUSH_I8, 0, OP_PUSH_I8, 0,
+                      OP_SYSCALL, RBC_SYS_HID, 3, OP_HALT };
+    n = build(blob, oor, sizeof oor, 0, 8, NULL, 0, 0);
+    assert(vm_load(&vm, blob, n, &err));
+    assert(vm_run(&vm, 64, 0, &wake) == VM_FAULT);
+    assert(vm_fault_kind(&vm) == VM_TRAP_SYSCALL);
+
+    // byte arg 300 (127+127+46) traps SYSCALL.
+    uint8_t big[] = { OP_PUSH_I8, 0,
+                      OP_PUSH_I8, 127, OP_PUSH_I8, 127, OP_ADD,
+                      OP_PUSH_I8, 46, OP_ADD, OP_PUSH_I8, 0,
+                      OP_SYSCALL, RBC_SYS_HID, 3, OP_HALT };
+    n = build(blob, big, sizeof big, 0, 8, NULL, 0, 0);
+    assert(vm_load(&vm, blob, n, &err));
+    assert(vm_run(&vm, 64, 0, &wake) == VM_FAULT);
+    assert(vm_fault_kind(&vm) == VM_TRAP_SYSCALL);
+
+    // wrong argc traps SYSCALL (the arity table).
+    uint8_t bad[] = { OP_PUSH_I8, 0, OP_PUSH_I8, 0,
+                      OP_SYSCALL, RBC_SYS_HID, 2, OP_HALT };
+    n = build(blob, bad, sizeof bad, 0, 8, NULL, 0, 0);
+    assert(vm_load(&vm, blob, n, &err));
+    assert(vm_run(&vm, 64, 0, &wake) == VM_FAULT);
+    assert(vm_fault_kind(&vm) == VM_TRAP_SYSCALL);
+
+    // nil arg traps TYPE (pop_int's discipline).
+    uint8_t nil[] = { OP_PUSH_I8, 0, OP_PUSH_I8, 0, OP_PUSH_NIL,
+                      OP_SYSCALL, RBC_SYS_HID, 3, OP_HALT };
+    n = build(blob, nil, sizeof nil, 0, 8, NULL, 0, 0);
+    assert(vm_load(&vm, blob, n, &err));
+    assert(vm_run(&vm, 64, 0, &wake) == VM_FAULT);
+    assert(vm_fault_kind(&vm) == VM_TRAP_TYPE);
+
+    puts("OK hid syscalls");
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--load-check") == 0)
@@ -870,6 +947,7 @@ int main(int argc, char **argv)
     test_frames();
     test_syscalls();
     test_i2c_syscalls();
+    test_hid_syscalls();
     test_adversarial();
     test_guest();
     test_lines();

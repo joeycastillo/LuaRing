@@ -1,4 +1,4 @@
-// sr08_script_api.h — guest <-> supervisor. v2 (i2c arc; v1 Phase 3a).
+// sr08_script_api.h — guest <-> supervisor. v3 (ble arc; v2 i2c arc).
 // The guest's entire world. Self-contained by design: no HAL types,
 // no supervisor internals. This is what the Phase-5 compiler targets.
 #ifndef SR08_SCRIPT_API_H
@@ -45,5 +45,9 @@ void script_get_text(char *buf, size_t cap); // latest push; "" if none
 int32_t script_i2c_read(uint8_t addr, uint8_t reg);              // 0..255, or -1
 bool    script_i2c_write(uint8_t addr, uint8_t reg, uint8_t val);
 bool    script_p30(void);   // raw P3_0 level (idle-low per hardware-ref §8)
+
+// -- BLE (arc B2/B3): one emit, one ladder. Backpressure is a VALUE. --
+bool    script_hid(uint8_t slot, uint8_t a, uint8_t b);  // false = not ready
+int32_t script_ble(void);                                // 0..3 (B3 ladder)
 
 #endif

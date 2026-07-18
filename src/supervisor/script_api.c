@@ -205,3 +205,8 @@ bool sapi_battery_force(uint16_t *out_mv)
     }
     return done;
 }
+
+// BLE arc Task 1 placeholder: real seam lands with supervisor/hid.c (Task 3).
+bool    script_hid(uint8_t slot, uint8_t a, uint8_t b)
+{ (void)slot; (void)a; (void)b; return false; }
+int32_t script_ble(void) { return 0; }

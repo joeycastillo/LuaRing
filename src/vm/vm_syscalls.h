@@ -19,5 +19,7 @@ uint16_t vm_sys_get_text(char *buf, uint16_t cap);  // returns strlen(buf)
 int32_t  vm_sys_i2c_read(uint8_t addr, uint8_t reg);   // -1 = bus condition
 bool     vm_sys_i2c_write(uint8_t addr, uint8_t reg, uint8_t val);
 bool     vm_sys_p30(void);
+bool     vm_sys_hid(uint8_t slot, uint8_t a, uint8_t b);  // false = not ready
+int32_t  vm_sys_ble(void);                                // ladder 0..3
 
 #endif

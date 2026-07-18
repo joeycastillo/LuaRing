@@ -506,7 +506,7 @@ vm_result_t vm_run(vm_t *vm, unsigned budget, uint32_t now_ms, uint32_t *out_wak
 
         case OP_SYSCALL: {
             static const uint8_t arity[RBC_SYS_COUNT] =
-                { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 3, 2, 3, 0 };
+                { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 3, 2, 3, 0, 3, 0 };
             uint8_t idx, argc;
             if (!fetch8(vm, &idx) || !fetch8(vm, &argc)) break;
             if (idx >= RBC_SYS_COUNT || argc != arity[idx])
@@ -607,6 +607,17 @@ vm_result_t vm_run(vm_t *vm, unsigned budget, uint32_t now_ms, uint32_t *out_wak
             }
             case RBC_SYS_P30:
                 push(vm, mk_bool(vm_sys_p30()));
+                break;
+            case RBC_SYS_HID: {
+                int32_t b, a, slot;
+                if (!pop_int(vm, &b) || !pop_int(vm, &a) || !pop_int(vm, &slot)) break;
+                if (slot < 0 || slot > 1 || a < 0 || a > 255 || b < 0 || b > 255)
+                    { trap(vm, VM_TRAP_SYSCALL); break; }   // B3: author bug
+                push(vm, mk_bool(vm_sys_hid((uint8_t)slot, (uint8_t)a, (uint8_t)b)));
+                break;
+            }
+            case RBC_SYS_BLE:
+                push(vm, mk_int(vm_sys_ble()));
                 break;
             }
             break;
