@@ -24,4 +24,10 @@ uint32_t sup_hid_count(uint8_t slot);
 int32_t  sup_hid_event_poll(void);            // -1 empty, else ladder entered
 void     sup_hid_event_drain(void);           // a fresh guest inherits nothing
 
+// The HID MODE (9.5): a guest that calls a BLE builtin is a HID guest;
+// the identity is presented on that rising edge and reverted at S6.
+void sup_hid_arm(void);      // idempotent; first call presents the identity
+void sup_hid_disarm(void);   // S6: revert identity + (if a host engaged) disconnect
+bool sup_hid_armed(void);
+
 #endif

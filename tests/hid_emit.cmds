@@ -14,9 +14,10 @@ ble_set 0
 touch
 assert_hid_count 0 4
 status
-# hid_ready sees the ladder:
-ble_set 3
+# hid_ready sees the ladder (subscribe AFTER staging: swapping away from a
+# HID guest that saw a host drops it — the 9.5 trapdoor):
 push_file build/tests/hid_ready.rbc
+ble_set 3
 run
 assert_display 6F78000000
 # ...and at ladder 0 the same script shows the wait branch.

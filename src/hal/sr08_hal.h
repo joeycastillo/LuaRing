@@ -68,4 +68,12 @@ bool sr08_hid_emit(uint8_t slot, uint8_t a, uint8_t b);
 // bonded-link re-encryption is never gated by this.
 void sr08_pair_window_set(bool open);
 
+// -- BLE HID as a mode (trapdoor, 9.5). present() LATCHES the advertised
+// identity (console <-> HID keyboard): immediate in the sim; on the ring
+// it lands now if advertising, else at the next adv start (9.6).
+// disconnect() is the supervisor reclaiming the single slot. Both never
+// block.
+void sr08_ble_hid_present(bool on);
+void sr08_ble_disconnect(void);
+
 #endif

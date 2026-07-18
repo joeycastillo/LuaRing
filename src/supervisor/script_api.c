@@ -207,7 +207,9 @@ bool sapi_battery_force(uint16_t *out_mv)
     return done;
 }
 
-// -- BLE: the waist (B2). All gating lives in sup_hid; this is a wire. --
-bool    script_hid(uint8_t slot, uint8_t a, uint8_t b) { return sup_hid_send(slot, a, b); }
-int32_t script_ble(void) { return sup_hid_ladder(); }
-int32_t script_ble_event(void) { return sup_hid_event_poll(); }
+// -- BLE: the waist (B2). All gating lives in sup_hid; this is a wire.
+// Any BLE builtin arms the HID mode (9.5): the first call presents the
+// grabbable HID identity, reverted at S6 when the guest terminates.
+bool    script_hid(uint8_t slot, uint8_t a, uint8_t b) { sup_hid_arm(); return sup_hid_send(slot, a, b); }
+int32_t script_ble(void)       { sup_hid_arm(); return sup_hid_ladder(); }
+int32_t script_ble_event(void) { sup_hid_arm(); return sup_hid_event_poll(); }

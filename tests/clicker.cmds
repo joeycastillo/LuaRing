@@ -8,7 +8,10 @@ assert_hid 0 00 00
 assert_hid_count 0 2
 touch 700
 assert_hid_count 0 4
+# the clicker->media swap terminates the clicker: 9.5 drops the HID host
+# it saw, so re-subscribe before media can emit.
 push_file build/media.rbc
+ble_set 3
 run
 touch
 assert_hid 1 00 00

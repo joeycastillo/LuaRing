@@ -1,0 +1,68 @@
+# 9.5 the trapdoor. A HID script arms the HID identity on its first ble()
+# call. A subscribed host (ble_set 3) is a REAL session; terminating the
+# guest reverts to the console identity AND disconnects (ladder -> 0). An
+# armed-but-unsubscribed peer (ble_set 1, a console) and non-HID guests
+# never trigger a disconnect -- the benign link survives. Cases 4-6 pin
+# the hid_host_seen scoping: seen means "the CURRENT link's peer engaged
+# HID during THIS armed session" -- macOS bluetoothd subscribes
+# opportunistically during plain console sessions (hardware-reference
+# 7a) and the HID service is always in the GATT DB, so an unscoped flag
+# would make a later disarm drop a benign console link.
+#
+# 1) real HID session: arm -> host subscribes -> terminate -> disconnect
+push_file build/tests/hid_arm.rbc
+run
+assert_hid_armed 1
+ble_set 3
+push_file build/tests/show_hi.rbc
+run
+assert_hid_armed 0
+assert_ble_disconnects 1
+# the disconnect reset the ladder: the next HID guest sees ble()=0 ("wait")
+push_file build/tests/hid_ready.rbc
+run
+assert_display 7E3F105A00
+# 2) armed but NOT subscribed (ladder 1 = a console peer): NO disconnect
+ble_set 1
+push_file build/tests/hid_arm.rbc
+run
+assert_hid_armed 1
+push_file build/tests/show_hi.rbc
+run
+assert_hid_armed 0
+assert_ble_disconnects 1
+# 3) a non-HID guest never arms and never disconnects
+stop
+assert_ble_disconnects 1
+start
+# 4) bluetoothd-style contamination: a host subscribes while NO HID guest
+#    runs (show_hi is live), leaves, and a console peer connects. The next
+#    HID script's S6 must NOT drop the console peer (seen is gated on
+#    armed and cleared when the link dies).
+ble_set 3
+ble_set 0
+ble_set 1
+push_file build/tests/hid_arm.rbc
+run
+assert_hid_armed 1
+push_file build/tests/show_hi.rbc
+run
+assert_ble_disconnects 1
+# 5) the HID host leaves on its own mid-session: S6 has nothing to drop
+push_file build/tests/hid_arm.rbc
+run
+ble_set 3
+ble_set 0
+push_file build/tests/show_hi.rbc
+run
+assert_ble_disconnects 1
+# 6) a host ALREADY subscribed when the HID guest arms (macOS grabbed the
+#    ring before the script ran) is still a HID host: S6 drops it. This
+#    pins the arm-time capture (no ladder transition happens after arm).
+ble_set 3
+push_file build/tests/hid_arm.rbc
+run
+assert_hid_armed 1
+push_file build/tests/show_hi.rbc
+run
+assert_ble_disconnects 2

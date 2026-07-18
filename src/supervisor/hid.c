@@ -20,6 +20,8 @@ static struct {
     uint32_t count[SUP_HID_SLOTS];
     int32_t  evq[4];                    // B12: seeded inbound queue (drop-oldest)
     unsigned evq_head, evq_len;
+    bool     armed;                     // 9.5: a HID guest is the active guest
+    bool     hid_host_seen;             // the CURRENT link's peer engaged HID this armed session
 } h;
 
 void sup_hid_init(void) { memset(&h, 0, sizeof h); }
@@ -32,6 +34,8 @@ void sup_hid_ladder_set(int32_t level)
     if (level > 3) level = 3;
     if (level < 3) h.in_flight = 0;     // link gone: nothing outstanding
     if (level != h.ladder) {
+        if (h.armed && level >= 3) h.hid_host_seen = true;   // gated: console-era subscribes don't count
+        if (level == 0) h.hid_host_seen = false;             // link died: nothing left to drop
         if (h.evq_len == 4u) { h.evq_head = (h.evq_head + 1u) % 4u; h.evq_len--; }
         h.evq[(h.evq_head + h.evq_len) % 4u] = level;   // drop-oldest queue
         h.evq_len++;
@@ -93,3 +97,31 @@ void sup_hid_last(uint8_t slot, uint8_t out[2])
 }
 
 uint32_t sup_hid_count(uint8_t slot) { return h.count[slot]; }
+
+// -- HID as an escapable MODE (9.5). A guest that calls a BLE builtin
+// arms the grabbable HID identity; S6 reverts it and drops the host that
+// engaged HID. `hid_host_seen` is scoped to "the CURRENT link's peer
+// engaged HID during THIS armed session": the HID service is permanently
+// in the GATT DB (9.6 changes only advertising) and macOS bluetoothd
+// subscribes opportunistically during plain console sessions
+// (hardware-reference §7a), so an unscoped flag would make a later disarm
+// drop a benign console link. Set only when armed (ladder_set), captured
+// at arm for a host that grabbed the ring first, cleared on link death.
+void sup_hid_arm(void)
+{
+    if (h.armed) return;
+    h.armed = true;
+    h.hid_host_seen = (h.ladder >= 3);   // already-subscribed host: still a HID host
+    sr08_ble_hid_present(true);          // present the grabbable HID identity
+}
+
+void sup_hid_disarm(void)
+{
+    if (!h.armed) return;                // non-HID guest: never touch the link
+    h.armed = false;
+    sr08_ble_hid_present(false);         // back to the console identity
+    if (h.hid_host_seen) sr08_ble_disconnect();   // a real HID host held it: drop it
+    h.hid_host_seen = false;
+}
+
+bool sup_hid_armed(void) { return h.armed; }

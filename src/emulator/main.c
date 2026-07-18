@@ -166,6 +166,19 @@ int main(int argc, char **argv)
                 snprintf(reply, sizeof reply, "ERR ble_passkey needs 0..999999");
             }
 
+        } else if (strcmp(verb, "assert_ble_disconnects") == 0) {
+            // 9.5: sim-only observable (the ring has no such counter), so
+            // this is a harness verb, not shared proto.
+            unsigned n;
+            if (sscanf(p, "assert_ble_disconnects %u", &n) != 1) {
+                snprintf(reply, sizeof reply, "ERR assert_ble_disconnects needs <n>");
+            } else if (sim_ble_disconnects() == n) {
+                snprintf(reply, sizeof reply, "OK assert_ble_disconnects");
+            } else {
+                snprintf(reply, sizeof reply, "ERR assert_ble_disconnects expected %u actual %u",
+                         n, sim_ble_disconnects());
+            }
+
         } else {
             sr08_proto_handle_line(p, reply, sizeof reply);
         }

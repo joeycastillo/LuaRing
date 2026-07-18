@@ -23,6 +23,8 @@ static struct {
     int  ble_held;    // reports enqueued while the wire is held (Task 4)
     bool ble_txhold;  // true = defer tx completions until released
     bool pair_window; // B7 pairing gate state (observability only)
+    bool ble_hid_present;   // 9.5: the latched advertised identity (HID vs console)
+    unsigned ble_disconnects;   // 9.5: supervisor-issued slot reclaims (observability)
 } sim;
 
 void sr08_hal_init(void)
@@ -141,6 +143,20 @@ void sim_ble_txhold(bool hold)
 }
 
 void sr08_pair_window_set(bool open) { sim.pair_window = open; }
+
+// -- 9.5 trapdoor. present() latches the advertised identity (immediate on
+// the sim). disconnect() is the supervisor reclaiming the single slot; it
+// collapses the target's async drop to a synchronous ladder reset (the
+// host is gone -> ladder 0), and counts for the pipe suite's observability.
+void sr08_ble_hid_present(bool on) { sim.ble_hid_present = on; }
+
+void sr08_ble_disconnect(void)
+{
+    sim.ble_disconnects++;
+    sup_hid_ladder_set(0);   // the host is gone (target: via the disconnect handler)
+}
+
+unsigned sim_ble_disconnects(void) { return sim.ble_disconnects; }
 
 // -- puppet strings -------------------------------------------
 void sim_clock_advance(uint32_t ms)  { sim.now_ms += ms; }

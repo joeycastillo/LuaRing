@@ -3,10 +3,11 @@
 # stall. Releasing the hold drains the cap and frees the wire, so the
 # rerun's five sends all land (n5 — recovery). Backpressure is a value.
 #
-# Count total is 8, not 5+2: the rerun swaps VM->VM, and that choke point
-# runs B4 release-all first — the still-held (0,4) key emits one release
-# (+1) before the fresh burst's five (+5): 2 + 1 + 5 = 8. B4 and B5 meet
-# here.
+# Count total is 8, not 5+2: the restage swaps VM->SHELL, and that choke
+# point runs B4 release-all first — the still-held (0,4) key emits one
+# release (+1) before the fresh burst's five (+5): 2 + 1 + 5 = 8. B4 and
+# B5 meet here. 9.5: that same choke drops the HID host it saw (the
+# trapdoor), so re-subscribe (ble_set 3) before the fresh run.
 ble_set 3
 ble_txhold on
 push_file build/tests/hid_burst.rbc
@@ -14,6 +15,8 @@ run
 assert_hid_count 0 2
 assert_display 385D000000
 ble_txhold off
+push_file build/tests/hid_burst.rbc
+ble_set 3
 run
 assert_display 386B000000
 assert_hid_count 0 8

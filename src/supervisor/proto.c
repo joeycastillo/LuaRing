@@ -359,6 +359,17 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
                      slot, n, (unsigned)sup_hid_count((uint8_t)slot));
         }
 
+    } else if (strcmp(verb, "assert_hid_armed") == 0) {
+        bool want;
+        if (!parse_bool01(a1, &want)) {
+            snprintf(reply, cap, "ERR assert_hid_armed needs 0|1");
+        } else if (sup_hid_armed() == want) {
+            snprintf(reply, cap, "OK assert_hid_armed");
+        } else {
+            snprintf(reply, cap, "ERR assert_hid_armed expected %d actual %d",
+                     (int)want, (int)sup_hid_armed());
+        }
+
     } else if (strcmp(verb, "p30") == 0) {
         snprintf(reply, cap, "OK p30 %d", sr08_p30_read() ? 1 : 0);
 
