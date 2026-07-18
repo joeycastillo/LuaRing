@@ -1,6 +1,9 @@
 -- media.lua — the consumer-control recipe (slot 1, 16-bit usage LE):
 -- tap = play/pause (0x00CD). Next 0x00B5, prev 0x00B6, vol +/- 0xE9/0xEA.
 power(1)
+-- Arm the HID identity on startup (present it for the whole session, not
+-- lazily on the first press; any BLE syscall arms — 9.5).
+local ready = ble()
 show("PLAY")
 while true do
   local g = poll_gesture()

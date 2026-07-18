@@ -4,6 +4,11 @@
 -- are the new register map. Modifiers ride byte a: hid(0, 0x08, 0x19)
 -- would be Cmd+V.
 power(1)
+-- Arm the HID identity on startup so the keyboard is presented for the
+-- whole session, not lazily on the first click. Any BLE syscall arms it
+-- (9.5): while a HID guest runs the ring advertises HID; on exit it reverts
+-- to console and drops the host (the trapdoor).
+local ready = ble()
 show("CLICK")
 while true do
   local g = poll_gesture()
