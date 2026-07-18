@@ -150,6 +150,7 @@ void supervisor_start(void)
     running = true;
     gesture_init();
     sapi_drain_gestures();
+    sup_hid_event_drain();   // B12: a restarted guest inherits no stale transitions
     sr08_display_power(true);
     active_guest->init();
     pump_guest();
@@ -164,6 +165,7 @@ void supervisor_set_guest(const guest_vtable_t *g)
     active_guest = g;
     if (running) {
         sapi_drain_gestures();   // the new guest starts with clean input
+        sup_hid_event_drain();   // B12: ...and no stale ladder transitions
         active_guest->init();
         pump_guest();
     }
@@ -218,6 +220,7 @@ void supervisor_step(void)
         sr08_gesture_t pending;
         while (gesture_poll(&pending)) {}
         sapi_drain_gestures();
+        sup_hid_event_drain();   // B12: the abort's fresh guest inherits no transitions
         sr08_display_power(true);
         if (active_guest != &SHELL_GUEST) {
             // Stopping a running script by hand is a normal exit (I4).

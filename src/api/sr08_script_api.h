@@ -49,5 +49,6 @@ bool    script_p30(void);   // raw P3_0 level (idle-low per hardware-ref §8)
 // -- BLE (arc B2/B3): one emit, one ladder. Backpressure is a VALUE. --
 bool    script_hid(uint8_t slot, uint8_t a, uint8_t b);  // false = not ready
 int32_t script_ble(void);                                // 0..3 (B3 ladder)
+int32_t script_ble_event(void);                          // -1 none, else 0..3 just entered
 
 #endif

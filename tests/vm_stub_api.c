@@ -87,3 +87,6 @@ bool script_hid(uint8_t slot, uint8_t a, uint8_t b)
 }
 
 int32_t script_ble(void) { return stub_ble; }
+
+int32_t stub_ble_event = -1;
+int32_t script_ble_event(void) { return stub_ble_event; }

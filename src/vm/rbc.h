@@ -94,7 +94,8 @@ enum {
     RBC_SYS_P30          = 18,  // p30() -> bool; raw P3_0 level
     RBC_SYS_HID          = 19,  // hid(slot, a, b) -> bool; false = not ready
     RBC_SYS_BLE          = 20,  // ble() -> int; readiness ladder 0..3
-    RBC_SYS_COUNT        = 21,
+    RBC_SYS_BLE_EVENT    = 21,  // ble_event() -> int; -1 none, else ladder entered
+    RBC_SYS_COUNT        = 22,
 };
 
 // CRC-32, reflected 0xEDB88320 (same algorithm as tools/make_bin_ota.py

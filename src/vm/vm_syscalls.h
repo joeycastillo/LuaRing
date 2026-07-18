@@ -21,5 +21,6 @@ bool     vm_sys_i2c_write(uint8_t addr, uint8_t reg, uint8_t val);
 bool     vm_sys_p30(void);
 bool     vm_sys_hid(uint8_t slot, uint8_t a, uint8_t b);  // false = not ready
 int32_t  vm_sys_ble(void);                                // ladder 0..3
+int32_t  vm_sys_ble_event(void);                          // -1 none, else ladder entered
 
 #endif

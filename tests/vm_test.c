@@ -336,6 +336,7 @@ extern bool     stub_hid_ok;
 extern uint8_t  stub_hid_slot, stub_hid_a, stub_hid_b;
 extern int      stub_hid_calls;
 extern int32_t  stub_ble;
+extern int32_t  stub_ble_event;
 
 static void test_syscalls(void)
 {
@@ -938,6 +939,36 @@ static void test_hid_syscalls(void)
     puts("OK hid syscalls");
 }
 
+static void test_ble_event_syscall(void)
+{
+    vm_t vm;
+    uint8_t blob[64];
+    const char *err;
+    uint32_t wake;
+
+    stub_ble_event = 2;
+    uint8_t ev[] = { OP_SYSCALL, RBC_SYS_BLE_EVENT, 0,
+                     OP_STORE_GLOBAL, 0, 0, OP_HALT };
+    size_t n = build(blob, ev, sizeof ev, 1, 8, NULL, 0, 0);
+    assert(vm_load(&vm, blob, n, &err));
+    assert(vm_run(&vm, 64, 0, &wake) == VM_EXITED);
+    assert(vm.globals[0].tag == VM_VAL_INT && (int32_t)vm.globals[0].u == 2);
+
+    stub_ble_event = -1;                       // empty queue is a value
+    assert(vm_load(&vm, blob, n, &err));
+    assert(vm_run(&vm, 64, 0, &wake) == VM_EXITED);
+    assert(vm.globals[0].tag == VM_VAL_INT && (int32_t)vm.globals[0].u == -1);
+
+    uint8_t bad[] = { OP_PUSH_I8, 0,
+                      OP_SYSCALL, RBC_SYS_BLE_EVENT, 1, OP_HALT };
+    n = build(blob, bad, sizeof bad, 0, 8, NULL, 0, 0);
+    assert(vm_load(&vm, blob, n, &err));
+    assert(vm_run(&vm, 64, 0, &wake) == VM_FAULT);
+    assert(vm_fault_kind(&vm) == VM_TRAP_SYSCALL);
+
+    puts("OK ble_event syscall");
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--load-check") == 0)
@@ -948,6 +979,7 @@ int main(int argc, char **argv)
     test_syscalls();
     test_i2c_syscalls();
     test_hid_syscalls();
+    test_ble_event_syscall();
     test_adversarial();
     test_guest();
     test_lines();

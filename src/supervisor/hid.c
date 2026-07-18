@@ -5,6 +5,7 @@
 
 #include "hal/sr08_hal.h"
 #include "supervisor/hid.h"
+#include "supervisor/script_api_sup.h"   // sapi_raise_event: a transition wakes a parked guest
 
 // The HR marker (spec §7): slots as DATA. A future non-HID emit channel
 // (heart-rate measurement, custom notify) is a row here, not a rewrite.
@@ -17,6 +18,8 @@ static struct {
     uint32_t in_flight;
     uint8_t  last[SUP_HID_SLOTS][2];
     uint32_t count[SUP_HID_SLOTS];
+    int32_t  evq[4];                    // B12: seeded inbound queue (drop-oldest)
+    unsigned evq_head, evq_len;
 } h;
 
 void sup_hid_init(void) { memset(&h, 0, sizeof h); }
@@ -28,8 +31,25 @@ void sup_hid_ladder_set(int32_t level)
     if (level < 0) level = 0;
     if (level > 3) level = 3;
     if (level < 3) h.in_flight = 0;     // link gone: nothing outstanding
+    if (level != h.ladder) {
+        if (h.evq_len == 4u) { h.evq_head = (h.evq_head + 1u) % 4u; h.evq_len--; }
+        h.evq[(h.evq_head + h.evq_len) % 4u] = level;   // drop-oldest queue
+        h.evq_len++;
+        sapi_raise_event();                  // a parked guest wakes for this
+    }
     h.ladder = level;
 }
+
+int32_t sup_hid_event_poll(void)
+{
+    if (h.evq_len == 0) return -1;
+    int32_t e = h.evq[h.evq_head];
+    h.evq_head = (h.evq_head + 1u) % 4u;
+    h.evq_len--;
+    return e;
+}
+
+void sup_hid_event_drain(void) { h.evq_len = 0; }
 
 void sup_hid_tx_done(void)
 {

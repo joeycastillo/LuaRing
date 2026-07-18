@@ -55,3 +55,5 @@ bool vm_sys_p30(void) { return script_p30(); }
 bool vm_sys_hid(uint8_t slot, uint8_t a, uint8_t b) { return script_hid(slot, a, b); }
 
 int32_t vm_sys_ble(void) { return script_ble(); }
+
+int32_t vm_sys_ble_event(void) { return script_ble_event(); }

@@ -122,5 +122,7 @@ errors("local x = hid(0, 256, 0)", "range")         # byte literal 0..255
 errors("local x = hid(0, 0, -1)", "range")
 analyze("local x = hid(1, 0xCD, 0x00)")             # accepted: consumer tap
 analyze("local x = ble()")                          # accepted
+errors("local x = ble_event(1)", "argument")        # arity 0
+analyze("local x = ble_event()")                    # accepted
 
 print("lang_check_test: subset boundary + scopes green")

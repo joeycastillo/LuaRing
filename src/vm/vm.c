@@ -506,7 +506,7 @@ vm_result_t vm_run(vm_t *vm, unsigned budget, uint32_t now_ms, uint32_t *out_wak
 
         case OP_SYSCALL: {
             static const uint8_t arity[RBC_SYS_COUNT] =
-                { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 3, 2, 3, 0, 3, 0 };
+                { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 3, 2, 3, 0, 3, 0, 0 };
             uint8_t idx, argc;
             if (!fetch8(vm, &idx) || !fetch8(vm, &argc)) break;
             if (idx >= RBC_SYS_COUNT || argc != arity[idx])
@@ -618,6 +618,9 @@ vm_result_t vm_run(vm_t *vm, unsigned budget, uint32_t now_ms, uint32_t *out_wak
             }
             case RBC_SYS_BLE:
                 push(vm, mk_int(vm_sys_ble()));
+                break;
+            case RBC_SYS_BLE_EVENT:
+                push(vm, mk_int(vm_sys_ble_event()));
                 break;
             }
             break;

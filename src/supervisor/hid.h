@@ -19,4 +19,9 @@ void     sup_hid_release_all(void);           // B4: zero every dirty slot
 void     sup_hid_last(uint8_t slot, uint8_t out[2]);
 uint32_t sup_hid_count(uint8_t slot);
 
+// B12: the seeded inbound queue. Ladder transitions enqueue the level
+// just entered; a parked script polls them (drop-oldest, ANCS grows it).
+int32_t  sup_hid_event_poll(void);            // -1 empty, else ladder entered
+void     sup_hid_event_drain(void);           // a fresh guest inherits nothing
+
 #endif

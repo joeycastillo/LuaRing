@@ -210,3 +210,4 @@ bool sapi_battery_force(uint16_t *out_mv)
 // -- BLE: the waist (B2). All gating lives in sup_hid; this is a wire. --
 bool    script_hid(uint8_t slot, uint8_t a, uint8_t b) { return sup_hid_send(slot, a, b); }
 int32_t script_ble(void) { return sup_hid_ladder(); }
+int32_t script_ble_event(void) { return sup_hid_event_poll(); }

@@ -36,6 +36,7 @@ BUILTINS = {
     "p30":          (18, 0, True),
     "hid":          (19, 3, True),
     "ble":          (20, 0, True),
+    "ble_event":    (21, 0, True),
 }
 
 CONSTS = {"NONE": 0, "TAP": 1, "LONG_TAP": 2, "FOREVER": 0xFFFFFFFF}

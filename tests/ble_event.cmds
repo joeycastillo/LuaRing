@@ -1,0 +1,15 @@
+# the seeded inbound queue: ladder transitions wake a parked script;
+# stale transitions drain on guest swap (never leak into a fresh guest).
+ble_set 3
+push_file build/tests/ble_lost.rbc
+run
+assert_display 6F78000000
+ble_set 1
+assert_display 5278635A00
+ble_set 3
+assert_display 6F78000000
+ble_set 0
+push_file build/tests/show_hi.rbc
+run
+assert_display 3A10000000
+status
