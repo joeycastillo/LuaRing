@@ -1,0 +1,26 @@
+# accel.lua drives all three axes (the gap that let the "one axis" bench
+# report escape: the merged acceptance only ever drove X). Distinct seeds
+# per axis — X = -1.00 g (the sign+width case), Y = +0.50 g, Z = +1.25 g
+# — tap through, assert the display bytes.
+i2c_seed 18 28 00
+i2c_seed 18 29 c0
+i2c_seed 18 2a 00
+i2c_seed 18 2b 20
+i2c_seed 18 2c 00
+i2c_seed 18 2d 50
+push_file build/accel.rbc
+run
+wait 40
+assert_display 3E08247777
+touch
+wait 300
+assert_display 6E6B770000
+touch
+wait 300
+assert_display 55245D6B00
+touch
+wait 300
+assert_display 3E08247777
+# the script's own config writes landed:
+assert_i2c 18 20 47
+assert_i2c 18 23 80
