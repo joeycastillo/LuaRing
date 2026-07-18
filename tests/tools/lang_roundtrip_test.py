@@ -46,6 +46,10 @@ PROGRAMS = [
     "local ok = i2c_write(0x18, 0x20, 0x47)\n"
     "if not ok then show(\"nowr\") end\n"
     "local d = p30()\n",
+    # the ble arc: hid emit + the ladder poll round-trip the C loader
+    "local ok = hid(0, 0x08, 0x19)\n"
+    "if not ok then show(\"no bt\") end\n"
+    "if ble() >= 3 then ok = hid(0, 0, 0) end\n",
 ]
 
 for i, src in enumerate(PROGRAMS):

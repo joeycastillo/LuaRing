@@ -34,6 +34,8 @@ BUILTINS = {
     "i2c_read":     (16, 2, True),
     "i2c_write":    (17, 3, True),
     "p30":          (18, 0, True),
+    "hid":          (19, 3, True),
+    "ble":          (20, 0, True),
 }
 
 CONSTS = {"NONE": 0, "TAP": 1, "LONG_TAP": 2, "FOREVER": 0xFFFFFFFF}
@@ -43,10 +45,25 @@ CONSTS = {"NONE": 0, "TAP": 1, "LONG_TAP": 2, "FOREVER": 0xFFFFFFFF}
 LITERAL_RANGES = {
     "i2c_read":  ((0, 127), (0, 255)),
     "i2c_write": ((0, 127), (0, 255), (0, 255)),
+    "hid":       ((0, 1), (0, 255), (0, 255)),
 }
 
 VM_GLOBALS_MAX = 64
 VM_LOCALS_MAX = 16
+
+
+def _literal_int(node):
+    """The integer value of a literal call argument, folding a leading
+    unary minus (so a negative literal like -1 is caught by the range
+    check, not mistaken for a computed value). None when the argument
+    isn't a compile-time integer literal — those are the VM's SYSCALL
+    trap at runtime (spec S4)."""
+    if isinstance(node, ast.Num) and not node.is_float:
+        return node.value
+    if (isinstance(node, ast.UnOp) and node.op == "-"
+            and isinstance(node.operand, ast.Num) and not node.operand.is_float):
+        return -node.operand.value
+    return None
 
 
 @dataclass
@@ -279,9 +296,10 @@ class _Checker:
             if value_position and not returns_value:
                 raise LangError(f"{name}() returns no value", call.line)
             for arg, (lo, hi) in zip(call.args, LITERAL_RANGES.get(name, ())):
-                if isinstance(arg, ast.Num) and not lo <= arg.value <= hi:
+                lit = _literal_int(arg)
+                if lit is not None and not lo <= lit <= hi:
                     raise LangError(
-                        f"{name}() argument {arg.value} out of range {lo}..{hi}",
+                        f"{name}() argument {lit} out of range {lo}..{hi}",
                         arg.line)
             self.info.res[id(call)] = ("builtin", index, returns_value)
             return
