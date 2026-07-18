@@ -129,6 +129,8 @@ void supervisor_stop(void)
 {
     if (!running) return;
     running = false;
+    if (active_guest == &VM_GUEST)
+        sapi_i2c_quiesce();   // S6: stop terminates too (start re-inits, never resumes)
     sr08_display_power(false);
 }
 
