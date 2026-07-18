@@ -21,6 +21,9 @@ assert_display 55245D6B00
 touch
 wait 300
 assert_display 3E08247777
-# the script's own config writes landed:
+# the script's own config writes landed (0x23=00: no BDU — the bank-
+# refresh quirk makes it pointless, see accel.lua). The display asserts
+# above are also the quirk regression: the sim's OUT bank only serves
+# seeds after a 0x28 touch, so an axis-pair-only reader pins here too.
 assert_i2c 18 20 47
-assert_i2c 18 23 80
+assert_i2c 18 23 00

@@ -16,6 +16,7 @@ static struct {
     sr08_touch_event_t queue[TOUCH_QUEUE_CAP];
     unsigned q_head, q_len;
     struct { uint8_t regs[256]; uint8_t ptr; } i2c_dev[2];   // [0]=0x18, [1]=0x44
+    uint8_t accel_shadow[6];   // pending OUT bank; visible only after a 0x28 touch
     int  i2c_wedge;   // 0 off, 1 soft (recover clears), 2 hard (recover fails)
     bool p30;
 } sim;
@@ -94,8 +95,16 @@ sr08_i2c_status_t sr08_i2c_xfer(uint8_t addr, const uint8_t *w, uint8_t wlen,
         if (i == 0) sim.i2c_dev[d].ptr = w[0];
         else        sim.i2c_dev[d].regs[sim.i2c_dev[d].ptr++] = w[i];
     }
-    for (uint8_t i = 0; i < rlen; i++)
+    for (uint8_t i = 0; i < rlen; i++) {
+        // The accel's bank-refresh quirk, verified on-finger 2026-07-18
+        // (hardware-reference §8): OUT 0x28..0x2D updates ONLY when a
+        // read touches 0x28. Seeds land in a shadow until then, so a
+        // script reading an axis pair in isolation pins — on the sim
+        // exactly as on the ring.
+        if (d == 0 && sim.i2c_dev[d].ptr == 0x28)
+            memcpy(&sim.i2c_dev[0].regs[0x28], sim.accel_shadow, 6);
         r[i] = sim.i2c_dev[d].regs[sim.i2c_dev[d].ptr++];
+    }
     return SR08_I2C_OK;
 }
 
@@ -115,7 +124,12 @@ void sim_set_battery_mv(uint16_t mv) { sim.battery_mv = mv; }
 void sim_i2c_seed(uint8_t addr, uint8_t reg, uint8_t val)
 {
     int d = i2c_dev_index(addr);
-    if (d >= 0) sim.i2c_dev[d].regs[reg] = val;
+    if (d < 0) return;
+    if (d == 0 && reg >= 0x28 && reg <= 0x2D) {   // OUT bank: quirk shadow
+        sim.accel_shadow[reg - 0x28] = val;
+        return;
+    }
+    sim.i2c_dev[d].regs[reg] = val;
 }
 void sim_i2c_wedge(int mode) { sim.i2c_wedge = mode; }
 void sim_p30_set(bool level) { sim.p30 = level; }
