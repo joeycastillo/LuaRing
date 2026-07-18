@@ -10,11 +10,23 @@ assert_i2c 18 0f 11
 assert_i2c 44 00 27
 assert_i2c 44 0f 00
 assert_i2c 51 00 nack
-# the mystery wire, observed not asserted (idle-low is the lead):
+# the write path rides the wire out (the 2026-07-18 ACK-and-discard HAL
+# erratum): a pure write must stick, and a pure write to an absent address
+# must say NACK (observational — the reply is OK-prefixed):
+i2c w 18 23 80
+assert_i2c 18 23 80
+i2c w 51 00 00
+# the mystery wire, observed not asserted (idle-low is the lead; still 0
+# with the accel converting at 50 Hz, bench 2026-07-18):
 p30
-# quiesce drill (S6): wake the accel from the staged script, abort it,
-# the supervisor rests the bus.
+# quiesce drill (S6): wake the accel from the staged script; stop rests
+# the bus (the 2026-07-18 leak regression), start re-runs the still-active
+# script, the abort hold rests the bus again and hands back to the shell.
 run
+assert_i2c 18 20 57
+stop
+assert_i2c 18 20 00
+start
 assert_i2c 18 20 57
 touch_down
 wait 5200
