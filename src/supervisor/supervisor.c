@@ -131,8 +131,10 @@ void supervisor_stop(void)
 {
     if (!running) return;
     running = false;
-    if (active_guest == &VM_GUEST)
+    if (active_guest == &VM_GUEST) {
         sapi_i2c_quiesce();   // S6: stop terminates too (start re-inits, never resumes)
+        sup_hid_release_all();   // B4: no key survives a stopped guest
+    }
     sr08_display_power(false);
 }
 
@@ -149,8 +151,10 @@ void supervisor_start(void)
 
 void supervisor_set_guest(const guest_vtable_t *g)
 {
-    if (active_guest == &VM_GUEST)
+    if (active_guest == &VM_GUEST) {
         sapi_i2c_quiesce();   // S6: the script's bus state dies with it
+        sup_hid_release_all();   // B4: ...and so does its keyboard state
+    }
     active_guest = g;
     if (running) {
         sapi_drain_gestures();   // the new guest starts with clean input

@@ -1,0 +1,40 @@
+# B4: every guest termination releases held keys — fault, quit (abort
+# hold), swap, stop. Count bookkeeping: press=1, release=2 per cycle.
+# fault path (press then div0):
+ble_set 3
+push_file build/tests/hid_fault.rbc
+run
+assert_icons 1 0
+assert_hid 0 00 00
+assert_hid_count 0 2
+# quit (5 s abort hold):
+push_file build/tests/hid_hold.rbc
+run
+assert_hid 0 00 2C
+touch_down
+wait 5200
+touch_up
+assert_hid 0 00 00
+# swap (stage over a running holder):
+run
+assert_hid 0 00 2C
+push_file build/tests/show_hi.rbc
+assert_hid 0 00 00
+# stop (console halt — the 2026-07-18 lesson rides here too):
+push_file build/tests/hid_hold.rbc
+run
+assert_hid 0 00 2C
+stop
+assert_hid 0 00 00
+start
+# link-gone variant: holder up, ladder drops, quit — no phantom emit,
+# but the slot is forgotten (assert_hid sees zeros).
+ble_set 3
+push_file build/tests/hid_hold.rbc
+run
+assert_hid 0 00 2C
+ble_set 0
+touch_down
+wait 5200
+touch_up
+assert_hid 0 00 00
