@@ -186,6 +186,17 @@ int main(int argc, char **argv)
             sup_pair_done();
             snprintf(reply, sizeof reply, "OK pair_done");
 
+        } else if (strcmp(verb, "assert_reboots") == 0) {
+            unsigned n;
+            if (sscanf(p, "assert_reboots %u", &n) != 1) {
+                snprintf(reply, sizeof reply, "ERR assert_reboots needs <n>");
+            } else if (sim_reboots() == n) {
+                snprintf(reply, sizeof reply, "OK assert_reboots");
+            } else {
+                snprintf(reply, sizeof reply, "ERR assert_reboots expected %u actual %u",
+                         n, sim_reboots());
+            }
+
         } else if (strcmp(verb, "assert_hid_present") == 0) {
             // Task 10: sim-only observable of the advertised identity latch
             // (HID vs console) -- harness verb, the ring has no such probe.

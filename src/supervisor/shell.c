@@ -21,9 +21,20 @@ static shell_mode_t mode;
 static bool         awake;
 static uint32_t     woke_at;
 static bool         rerun_request;
-static uint8_t      page;           // 0 = run ?, 1 = PAIr?
+static uint8_t      page;           // 0 = run ?, 1 = PAIr?, 2 = boot?
 static bool         pair_request;
+static bool         reboot_request;  // carousel boot? -> sr08_reboot (bench guardrail)
 static bool         pair_shown;      // ceremony was on last step (falling-edge wake)
+
+#define SHELL_PAGES 3u
+
+// Advance the carousel, skipping run ? (page 0) when no blob is staged.
+static uint8_t next_page(uint8_t p)
+{
+    p = (uint8_t)((p + 1u) % SHELL_PAGES);
+    if (p == 0 && !vm_guest_ready()) p = 1;
+    return p;
+}
 
 bool shell_take_rerun(void)
 {
@@ -39,6 +50,13 @@ bool shell_take_pair(void)
     return r;
 }
 
+bool shell_take_reboot(void)
+{
+    bool r = reboot_request;
+    reboot_request = false;
+    return r;
+}
+
 // A fault with a known source line alternates name <-> "L <line>" on the
 // flash beat (interim §4): triage on the finger, diagnosis on the console.
 static bool alternating(void)
@@ -51,7 +69,8 @@ static bool alternating(void)
 static void render(void)
 {
     if (mode == SHELL_MODAL) {
-        script_show_text(page == 0 ? "run ?" : "PAIr?");
+        static const char *labels[SHELL_PAGES] = { "run ?", "PAIr?", "boot?" };
+        script_show_text(labels[page]);
         return;
     }
     // B7 overlay: the ceremony owns the text while the window is open.
@@ -80,6 +99,7 @@ static void shell_init(void)
     rerun_request = false;
     page = 0;
     pair_request = false;
+    reboot_request = false;
     pair_shown = false;
     script_display_power(true);
     render();
@@ -101,13 +121,13 @@ static uint32_t shell_step(void)
                 page = vm_guest_ready() ? 0 : 1;
             }
         } else if (g == SCRIPT_GESTURE_LONG_TAP) {
-            if (page == 0) rerun_request = true;   // ...and the commit.
-            else           pair_request = true;
+            if (page == 0)      rerun_request = true;   // ...and the commit.
+            else if (page == 1) pair_request = true;
+            else                reboot_request = true;  // boot?: the clean-slate escape
             mode = SHELL_STATUS;
         } else {
-            // tap advances, wrapping; without a blob the carousel is
-            // one page and the tap parks on it.
-            page = vm_guest_ready() ? (uint8_t)((page + 1u) % 2u) : 1;
+            // tap advances, wrapping; run ? is skipped when no blob is staged.
+            page = next_page(page);
         }
         woke_at = now;                       // any input re-arms the window
     }

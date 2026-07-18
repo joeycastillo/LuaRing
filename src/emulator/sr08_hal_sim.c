@@ -25,6 +25,7 @@ static struct {
     bool pair_window; // B7 pairing gate state (observability only)
     bool ble_hid_present;   // 9.5: the latched advertised identity (HID vs console)
     unsigned ble_disconnects;   // 9.5: supervisor-issued slot reclaims (observability)
+    unsigned reboots;       // carousel boot? requests (observability; no real reset)
 } sim;
 
 void sr08_hal_init(void)
@@ -158,6 +159,11 @@ void sr08_ble_disconnect(void)
 
 unsigned sim_ble_disconnects(void) { return sim.ble_disconnects; }
 bool     sim_ble_hid_present(void) { return sim.ble_hid_present; }
+
+// The sim can't reset the process; record the request so a pipe test can
+// prove the carousel boot? path fires.
+void     sr08_reboot(void)         { sim.reboots++; }
+unsigned sim_reboots(void)         { return sim.reboots; }
 
 // -- puppet strings -------------------------------------------
 void sim_clock_advance(uint32_t ms)  { sim.now_ms += ms; }

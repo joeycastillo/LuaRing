@@ -494,6 +494,13 @@ static bool ring_pair_window;
 void sr08_pair_window_set(bool open) { ring_pair_window = open; }
 bool sr08_ring_pair_window(void)     { return ring_pair_window; }
 
+// ---------------------------------------------------------------- reboot --
+// The carousel's boot? escape. A full reset re-zeroes retention (so the RAM
+// bond is cleared) and drops every link -> a clean advertising console.
+// NOTE: each reset is a boot-loop-breaker strike; three inside its window
+// could trip it (ring keeps advertising + heals in 60 s, so not fatal).
+void sr08_reboot(void) { platform_reset(RESET_NO_ERROR); }
+
 // --------------------------------------------------------------- battery --
 
 static uint16_t batt_mv;

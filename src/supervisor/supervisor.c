@@ -103,6 +103,8 @@ static void pump_guest(void)
             sup_pair_open();
             supervisor_status_set("PAIr", SR08_LIGHT_OK);
         }
+        if (shell_take_reboot())
+            sr08_reboot();   // full reset: clears the bond, drops links (never returns on the ring)
         return;
     }
     if (active_guest != &VM_GUEST) return;

@@ -1,11 +1,14 @@
 # B8 carousel: long-press enters, tap advances (wraps), long-press
-# commits, timeout dismisses. With a blob: run ? <-> PAIr?. Commit on
-# run ? re-runs the blob (the old modal's job, new gesture).
+# commits, timeout dismisses. With a blob: run ? -> PAIr? -> boot? ->
+# (wrap) run ?. Commit on run ? re-runs the blob (the old modal's job,
+# new gesture). boot? is the bench guardrail (a full reset).
 push_file build/tests/show_hi.rbc
 touch 700
 assert_display 187038001D
 touch
 assert_display 1F3F10181D
+touch
+assert_display 7A78785A1D
 touch
 assert_display 187038001D
 touch 700

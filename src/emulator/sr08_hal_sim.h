@@ -14,5 +14,6 @@ void sim_p30_set(bool level);
 void sim_ble_txhold(bool hold);   // hold completions; release flushes (Task 4)
 unsigned sim_ble_disconnects(void);   // 9.5: count of supervisor-issued slot reclaims
 bool     sim_ble_hid_present(void);   // Task 10: is the advertised identity HID?
+unsigned sim_reboots(void);           // carousel boot? request count
 
 #endif

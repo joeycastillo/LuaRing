@@ -1,0 +1,11 @@
+# The carousel boot? page commits a full reset (sr08_reboot -> platform_reset
+# on the ring; the sim records the request). Bench guardrail: the clean-slate
+# escape reachable from the touch pad even when BLE trust wedges. No blob is
+# staged, so the carousel is PAIr? <-> boot?.
+assert_reboots 0
+touch 700
+assert_display 1F3F10181D
+touch
+assert_display 7A78785A1D
+touch 700
+assert_reboots 1

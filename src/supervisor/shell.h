@@ -20,4 +20,9 @@ bool shell_take_rerun(void);
 // window from it). Poll-and-clear.
 bool shell_take_pair(void);
 
+// The carousel's boot? page commits the same deferred way: a parked request
+// the supervisor collects after the step, then sr08_reboot()s (bench
+// guardrail -- the clean-slate escape when BLE trust wedges). Poll-and-clear.
+bool shell_take_reboot(void);
+
 #endif

@@ -68,6 +68,13 @@ bool sr08_hid_emit(uint8_t slot, uint8_t a, uint8_t b);
 // bonded-link re-encryption is never gated by this.
 void sr08_pair_window_set(bool open);
 
+// -- Reboot (bench guardrail): a full chip reset. Clears the RAM bond
+// (retention is re-zeroed on reset) and drops every connection -- the
+// clean-slate escape reachable from the shell carousel even when BLE is
+// wedged (invariant 3: the touch pad always answers). Never returns on the
+// ring; the sim records the request.
+void sr08_reboot(void);
+
 // -- BLE HID as a mode (trapdoor, 9.5). present() LATCHES the advertised
 // identity (console <-> HID keyboard): immediate in the sim; on the ring
 // it lands now if advertising, else at the next adv start (9.6).
