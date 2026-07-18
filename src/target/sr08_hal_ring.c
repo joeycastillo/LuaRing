@@ -487,6 +487,13 @@ bool sr08_p30_read(void)
     return GPIO_GetPinStatus(GPIO_PORT_3, GPIO_PIN_0);
 }
 
+// --------------------------------------------------------------- pairing --
+// B7 window gate: Task 9 just latches the flag; Task 10's security
+// callbacks read it to accept a pairing request only while it is open.
+static bool ring_pair_window;
+void sr08_pair_window_set(bool open) { ring_pair_window = open; }
+bool sr08_ring_pair_window(void)     { return ring_pair_window; }
+
 // --------------------------------------------------------------- battery --
 
 static uint16_t batt_mv;

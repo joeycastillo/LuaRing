@@ -61,6 +61,8 @@
 #define CFG_PRF_BASS
 #define CFG_PRF_CUST1   // SR08 console service (3b Stage 2) -> BLE_CUSTOM1_SERVER
                         // (rwprf_config.h:396); table in config/user_custs1_def.c
+#define CFG_PRF_HOGPD   // SR08 HID keyboard (BLE arc B9) -> BLE_HID_DEVICE
+                        // (rwprf_config.h:200); app-glue in target/hid_hogpd.c
 
 /***************************************************************************************/
 /* Profile application configuration section                                           */

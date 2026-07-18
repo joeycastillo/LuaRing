@@ -50,6 +50,7 @@
 #include "app_bond_db.h"
 #endif // (BLE_APP_SEC)
 #include "user_proxr.h"
+#include "hid_hogpd.h"
 
 /*
  * LOCAL VARIABLE DEFINITIONS
@@ -166,6 +167,9 @@ static const struct arch_main_loop_callbacks user_app_main_loop_callbacks = {
 //for your reference of which profiles are supported.
 static const struct prf_func_callbacks user_prf_funcs[] =
 {
+    // BLE arc B9: the framework's db-init walk calls db_create_func, and
+    // app_prf_enable calls enable_func on connect -- no manual hook needed.
+    {TASK_ID_HOGPD,      hid_hogpd_create_db, hid_hogpd_enable},
     {TASK_ID_INVALID,    NULL, NULL}   // DO NOT MOVE. Must always be last
 };
 

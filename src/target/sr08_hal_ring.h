@@ -31,4 +31,8 @@ void start_refresh_timer(void);
 // the ring-only clk verb. Remove when the clock is verified across sleep.
 uint32_t sr08_ring_raw_slots(void);
 
+// BLE arc B7: the pairing-window latch set by sr08_pair_window_set().
+// Task 10's security callbacks read it to gate pairing acceptance.
+bool sr08_ring_pair_window(void);
+
 #endif

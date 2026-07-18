@@ -61,6 +61,8 @@ TARGET_SRCS := \
   Firmware_src/sdk/ble_stack/profiles/bas/bass/src/bass_task.c \
   Firmware_src/sdk/ble_stack/profiles/dis/diss/src/diss.c \
   Firmware_src/sdk/ble_stack/profiles/dis/diss/src/diss_task.c \
+  Firmware_src/sdk/ble_stack/profiles/hogp/hogpd/src/hogpd.c \
+  Firmware_src/sdk/ble_stack/profiles/hogp/hogpd/src/hogpd_task.c \
   Firmware_src/sdk/ble_stack/profiles/prf.c \
   Firmware_src/sdk/ble_stack/profiles/prf_utils.c \
   Firmware_src/sdk/ble_stack/profiles/prox/proxr/src/proxr.c \
@@ -78,7 +80,9 @@ TARGET_SRCS := \
   src/supervisor/clock.c \
   src/supervisor/font.c \
   src/supervisor/gesture.c \
+  src/supervisor/hid.c \
   src/supervisor/loader.c \
+  src/supervisor/pairing.c \
   src/supervisor/proto.c \
   src/supervisor/script_api.c \
   src/supervisor/supervisor.c \
@@ -86,6 +90,7 @@ TARGET_SRCS := \
   src/vm/vm.c \
   src/vm/vm_syscalls.c \
   src/target/config/user_custs1_def.c \
+  src/target/hid_hogpd.c \
   src/target/sr08_hal_ring.c \
   src/target/user_proxr.c \
   src/target/user_periph_setup.c

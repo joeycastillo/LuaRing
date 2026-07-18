@@ -180,9 +180,17 @@ static const struct advertise_configuration user_adv_conf = {
  ****************************************************************************************
  */
 /// Advertising data
-#define USER_ADVERTISE_DATA         ("\x03"\
+// BLE arc B11: advertise the HID identity so hosts show a keyboard. The
+// complete 16-bit UUID list now carries SUOTAR (0xFEF5) + HID (0x1812);
+// the Appearance element is 961 (0x03C1, HID Keyboard, little-endian).
+// 10 bytes total, well under the 28-byte user budget (spec §8.3).
+#define USER_ADVERTISE_DATA         ("\x05"\
                                     ADV_TYPE_COMPLETE_LIST_16BIT_SERVICE_IDS\
-                                    ADV_UUID_SUOTAR_SERVICE)
+                                    ADV_UUID_SUOTAR_SERVICE\
+                                    "\x12\x18"\
+                                    "\x03"\
+                                    ADV_TYPE_APPEARANCE\
+                                    "\xC1\x03")
 
 /// Advertising data length - maximum 28 bytes, 3 bytes are reserved to set
 #define USER_ADVERTISE_DATA_LEN               (sizeof(USER_ADVERTISE_DATA)-1)

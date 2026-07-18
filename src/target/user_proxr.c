@@ -41,6 +41,7 @@
 #include "custs1_task.h"          // CUSTS1_VAL_WRITE_IND / CUSTS1_VAL_NTF_REQ
 #include "prf.h"                  // prf_get_task_from_id
 #include "user_custs1_def.h"      // console attribute indices
+#include "hid_hogpd.h"            // BLE arc B9 hogpd glue (routes HOGPD_* internally)
 
 #include "hal/sr08_hal.h"
 #include "supervisor/guest.h"
@@ -331,6 +332,7 @@ void user_app_on_disconnect(struct gapc_disconnect_ind const *param)
     arch_printf("BLE Disconnected\r\n");
     bstream_remaining = 0;   // a half-open bytecode stream must not
                              // swallow the next session's prologue
+    hid_hogpd_disconnected();   // BLE arc B9: link gone -> ladder 0
     default_app_on_disconnect(NULL);
 
 #if (BLE_BATT_SERVER)
@@ -399,6 +401,9 @@ void user_catch_rest_hndl(ke_msg_id_t const msgid,
         } break;
 
         default:
+            // BLE arc B9: HOGPD_* (report map read, tx done, ntf-cfg,
+            // proto mode) route to the hid glue; it ignores everything else.
+            hid_hogpd_handle_msg(msgid, param);
             break;
     }
 }
