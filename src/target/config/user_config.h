@@ -180,20 +180,43 @@ static const struct advertise_configuration user_adv_conf = {
  ****************************************************************************************
  */
 /// Advertising data
-// BLE arc B11: advertise the HID identity so hosts show a keyboard. The
-// complete 16-bit UUID list now carries SUOTAR (0xFEF5) + HID (0x1812);
-// the Appearance element is 961 (0x03C1, HID Keyboard, little-endian).
-// 10 bytes total, well under the 28-byte user budget (spec §8.3).
-#define USER_ADVERTISE_DATA         ("\x05"\
+// 9.6 trapdoor: the BOOT/DEFAULT identity is console-only (non-grabbable)
+// — just the SUOTAR UUID; the SDK's create_msg auto-appends the device
+// name. The HID identity is presented only while a HID guest runs (the
+// latch below + hid_hogpd_advertise_operation). This reverts Task 9's
+// always-on HID adv, which let macOS HID-grab the ring at rest.
+#define USER_ADVERTISE_DATA         ("\x03"\
+                                    ADV_TYPE_COMPLETE_LIST_16BIT_SERVICE_IDS\
+                                    ADV_UUID_SUOTAR_SERVICE)
+
+/// Advertising data length - maximum 28 bytes, 3 bytes are reserved to set
+#define USER_ADVERTISE_DATA_LEN               (sizeof(USER_ADVERTISE_DATA)-1)
+
+// The trapdoor's two complete adv_data images (9.6). Unlike
+// USER_ADVERTISE_DATA (name auto-appended by the SDK's create_msg), these
+// are wholesale payloads the wrapper/live-update write directly, so they
+// must carry the device-name element themselves: create_msg appends the
+// name only when building from the static macro, and `sr08 scan` finds
+// the ring by name. "\x09" name element = 1 (AD type) + 8 (ATC_SR08) —
+// update if USER_DEVICE_NAME changes. Console 14 B, HID 20 B; budget 28.
+#define ADV_IMAGE_CONSOLE           ("\x03"\
+                                    ADV_TYPE_COMPLETE_LIST_16BIT_SERVICE_IDS\
+                                    ADV_UUID_SUOTAR_SERVICE\
+                                    "\x09"\
+                                    ADV_TYPE_COMPLETE_LOCAL_NAME\
+                                    USER_DEVICE_NAME)
+#define ADV_IMAGE_CONSOLE_LEN       (sizeof(ADV_IMAGE_CONSOLE)-1)
+#define ADV_IMAGE_HID               ("\x05"\
                                     ADV_TYPE_COMPLETE_LIST_16BIT_SERVICE_IDS\
                                     ADV_UUID_SUOTAR_SERVICE\
                                     "\x12\x18"\
                                     "\x03"\
                                     ADV_TYPE_APPEARANCE\
-                                    "\xC1\x03")
-
-/// Advertising data length - maximum 28 bytes, 3 bytes are reserved to set
-#define USER_ADVERTISE_DATA_LEN               (sizeof(USER_ADVERTISE_DATA)-1)
+                                    "\xC1\x03"\
+                                    "\x09"\
+                                    ADV_TYPE_COMPLETE_LOCAL_NAME\
+                                    USER_DEVICE_NAME)
+#define ADV_IMAGE_HID_LEN           (sizeof(ADV_IMAGE_HID)-1)
 
 /// Scan response data
 #define USER_ADVERTISE_SCAN_RESPONSE_DATA     ""

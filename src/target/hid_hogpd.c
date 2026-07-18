@@ -12,10 +12,14 @@
 #include "hogpd.h"
 #include "hogpd_task.h"
 #include "app.h"                  // TASK_APP
+#include "app_task.h"             // APP_CONNECTABLE, ke_state_get (9.6 trapdoor)
+#include "app_easy_gap.h"         // adv get_active/start, update_adv_data, disconnect
+#include "app_default_handlers.h" // default_advertise_operation
 #include "app_prf_perm_types.h"   // get_user_prf_srv_perm
 #include "prf.h"                  // prf_get_task_from_id
 #include "ke_msg.h"
 
+#include "user_config.h"          // ADV_IMAGE_*, USER_ADVERTISE_SCAN_RESPONSE_DATA
 #include "hal/sr08_hal.h"
 #include "supervisor/hid.h"
 #include "hid_hogpd.h"
@@ -88,7 +92,7 @@ void hid_hogpd_create_db(void)
     db_cfg->cfg[0].report_id[1]       = 2;
     db_cfg->cfg[0].hid_info.bcdHID       = 0x0111;
     db_cfg->cfg[0].hid_info.bCountryCode = 0;
-    db_cfg->cfg[0].hid_info.flags        = HIDS_REMOTE_WAKE_CAPABLE | HIDS_NORM_CONNECTABLE;
+    db_cfg->cfg[0].hid_info.flags        = HIDS_REMOTE_WAKE_CAPABLE;   // 9.6: NOT normally connectable
 
     KE_MSG_SEND(req);
 }
@@ -112,6 +116,48 @@ void hid_hogpd_disconnected(void)
 {
     s_connected = false;
     sup_hid_ladder_set(0);
+}
+
+// -- 9.6 trapdoor: dynamic identity + supervisor-issued disconnect. -----
+static bool s_hid_present;   // the trapdoor latch (9.5 contract)
+
+// The one adv-START seam: .default_operation_adv and app_wakeup_cb both
+// come through here. Every start rebuilds the retained cmd from the
+// static console macro (the SDK frees it after each send, app.c:826), so
+// the armed HID identity must be re-applied before every send -- a live
+// adv-data update alone can't survive the restart that follows the
+// pushing CLI's disconnect.
+void hid_hogpd_advertise_operation(void)
+{
+    if (s_hid_present) {
+        struct gapm_start_advertise_cmd *cmd = app_easy_gap_undirected_advertise_get_active();
+        cmd->info.host.adv_data_len = ADV_IMAGE_HID_LEN;
+        memcpy(cmd->info.host.adv_data, ADV_IMAGE_HID, ADV_IMAGE_HID_LEN);
+    }
+    default_advertise_operation();   // DEF_ADV_FOREVER: sends the (patched) retained cmd
+}
+
+void sr08_ble_hid_present(bool on)
+{
+    if (s_hid_present == on) return;
+    s_hid_present = on;
+    // Best-effort live swap for the while-advertising case (rerun-modal
+    // arm; disarm with no host on the link). While CONNECTED there is no
+    // adv operation -- the command completes as an ignored error and the
+    // latch lands at the next adv start via the wrapper above.
+    if (ke_state_get(TASK_APP) == APP_CONNECTABLE) {
+        app_easy_gap_update_adv_data(
+            (const uint8_t *)(on ? ADV_IMAGE_HID : ADV_IMAGE_CONSOLE),
+            on ? ADV_IMAGE_HID_LEN : ADV_IMAGE_CONSOLE_LEN,
+            (const uint8_t *)USER_ADVERTISE_SCAN_RESPONSE_DATA,
+            USER_ADVERTISE_SCAN_RESPONSE_DATA_LEN);
+    }
+}
+
+void sr08_ble_disconnect(void)
+{
+    if (!s_connected) return;   // spurious call while idle: a no-op
+    app_easy_gap_disconnect(s_conidx);
 }
 
 // -- The HAL emit port (B9): hand one 2-byte report to hogpd as a

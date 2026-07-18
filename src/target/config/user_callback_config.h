@@ -136,7 +136,9 @@ static const struct app_bond_db_callbacks user_app_bond_db_callbacks = {
 
 // Default Handler Operations
 static const struct default_app_operations user_default_app_operations = {
-    .default_operation_adv = default_advertise_operation,
+    // 9.6 trapdoor: route the default adv-start through the hogpd wrapper
+    // so the latched HID/console identity is re-applied before every start.
+    .default_operation_adv = hid_hogpd_advertise_operation,
 };
 
 static const struct arch_main_loop_callbacks user_app_main_loop_callbacks = {

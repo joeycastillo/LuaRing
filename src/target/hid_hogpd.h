@@ -12,4 +12,9 @@ void hid_hogpd_disconnected(void);           // ladder -> 0
 // Route HOGPD_* messages from the catch-rest handler; returns true if consumed.
 bool hid_hogpd_handle_msg(uint16_t msgid, const void *param);
 
+// 9.6 trapdoor: the ONE adv-start seam. Re-applies the latched HID/console
+// identity before every advertising start. Both .default_operation_adv
+// and app_wakeup_cb must route through here (never default_advertise_operation).
+void hid_hogpd_advertise_operation(void);
+
 #endif

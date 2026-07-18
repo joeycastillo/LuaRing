@@ -275,7 +275,10 @@ static void app_wakeup_cb(void)
     // If state is not idle, ignore the message
     if (ke_state_get(TASK_APP) == APP_CONNECTABLE)
     {
-        default_advertise_operation();
+        // 9.6 trapdoor: route through the one adv-start seam so the
+        // latched HID/console identity is re-applied (never the raw
+        // default_advertise_operation, which rebuilds from the console macro).
+        hid_hogpd_advertise_operation();
     }
 }
 
