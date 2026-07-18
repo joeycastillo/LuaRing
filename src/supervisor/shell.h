@@ -15,4 +15,9 @@ extern const guest_vtable_t SHELL_GUEST;
 // deferred pattern as the fault/done handler). Poll-and-clear.
 bool shell_take_rerun(void);
 
+// The carousel's PAIr? page commits the same deferred way: a parked
+// request the supervisor collects after the step (Task 7 opens the
+// window from it). Poll-and-clear.
+bool shell_take_pair(void);
+
 #endif

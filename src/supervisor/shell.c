@@ -20,11 +20,20 @@ static shell_mode_t mode;
 static bool         awake;
 static uint32_t     woke_at;
 static bool         rerun_request;
+static uint8_t      page;           // 0 = run ?, 1 = PAIr?
+static bool         pair_request;
 
 bool shell_take_rerun(void)
 {
     bool r = rerun_request;
     rerun_request = false;
+    return r;
+}
+
+bool shell_take_pair(void)
+{
+    bool r = pair_request;
+    pair_request = false;
     return r;
 }
 
@@ -40,7 +49,7 @@ static bool alternating(void)
 static void render(void)
 {
     if (mode == SHELL_MODAL) {
-        script_show_text("run ?");
+        script_show_text(page == 0 ? "run ?" : "PAIr?");
         return;
     }
     if (alternating() && (script_millis() / SR08_SHELL_FLASH_MS) % 2u) {
@@ -61,6 +70,8 @@ static void shell_init(void)
     awake = true;
     woke_at = script_millis();
     rerun_request = false;
+    page = 0;
+    pair_request = false;
     script_display_power(true);
     render();
 }
@@ -75,13 +86,19 @@ static uint32_t shell_step(void)
             awake = true;                    // wake consumes the gesture
             mode = SHELL_STATUS;
             script_display_power(true);
+        } else if (mode == SHELL_STATUS) {
+            if (g == SCRIPT_GESTURE_LONG_TAP) {
+                mode = SHELL_MODAL;          // B8: long-press is the door...
+                page = vm_guest_ready() ? 0 : 1;
+            }
         } else if (g == SCRIPT_GESTURE_LONG_TAP) {
-            mode = (mode == SHELL_STATUS && vm_guest_ready())
-                       ? SHELL_MODAL         // enter the modal
-                       : SHELL_STATUS;       // back out (or nothing staged)
-        } else if (mode == SHELL_MODAL) {
-            rerun_request = true;            // the supervisor swaps after we return
+            if (page == 0) rerun_request = true;   // ...and the commit.
+            else           pair_request = true;
             mode = SHELL_STATUS;
+        } else {
+            // tap advances, wrapping; without a blob the carousel is
+            // one page and the tap parks on it.
+            page = vm_guest_ready() ? (uint8_t)((page + 1u) % 2u) : 1;
         }
         woke_at = now;                       // any input re-arms the window
     }

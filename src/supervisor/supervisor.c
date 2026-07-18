@@ -98,6 +98,8 @@ static void pump_guest(void)
             supervisor_status_set("run", SR08_LIGHT_NONE);
             supervisor_set_guest(&VM_GUEST);
         }
+        if (shell_take_pair())
+            supervisor_status_set("PAIr", SR08_LIGHT_OK);   // Task 7: opens the window
         return;
     }
     if (active_guest != &VM_GUEST) return;

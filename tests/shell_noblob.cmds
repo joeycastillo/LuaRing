@@ -1,5 +1,7 @@
-# nothing staged: long-press does nothing (READY state, interim I2)
+# nothing staged: long-press opens the carousel on PAIr? (the first-boot
+# door — B8; was: long-press did nothing, interim I2). One page only when
+# no blob is staged.
 assert_display 185B3F7C6E
 touch 700
-assert_display 185B3F7C6E
+assert_display 1F3F10181D
 assert_icons 0 1
