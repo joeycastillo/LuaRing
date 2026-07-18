@@ -362,6 +362,17 @@ void user_app_on_connect(uint8_t conidx, struct gapc_connection_req_ind const *p
 {
     default_app_on_connection(conidx, param);
     arch_printf("BLE Connected\r\n");
+#if (BLE_APP_SEC)
+    // Request security ONLY while the pairing window is open (2026-07-18
+    // bench). The window presents HID, and macOS's bluetoothd grabs an
+    // advertising keyboard the instant it sees one -- but with no security
+    // request that grab never becomes a pairing (it just holds the slot).
+    // Asking for security here turns the grab into the normal passkey
+    // pairing. Outside the window we stay silent (DEF_SEC_REQ_NEVER), so the
+    // SUOTA/console link is never disturbed -- the ON_CONNECT lesson.
+    if (sr08_ring_pair_window())
+        app_easy_security_request(conidx);
+#endif
 }
 
 #if (BLE_APP_SEC)
