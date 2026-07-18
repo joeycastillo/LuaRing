@@ -374,11 +374,16 @@ static const struct default_handlers_configuration  user_default_hnd_conf = {
     // Possible values:
     //  - DEF_SEC_REQ_NEVER
     //  - DEF_SEC_REQ_ON_CONNECT
-    // Task 10: nudge the peer to encrypt on connect so a bonded host
-    // re-encrypts immediately on reconnect (ladder -> 2). Harmless on the
-    // console link: the CLI declines and the connection persists (our
-    // console/SUOTA characteristics carry no encryption permission).
-    .security_request_scenario = DEF_SEC_REQ_ON_CONNECT
+    // Task 10 (bench-corrected 2026-07-18): NEVER. ON_CONNECT sent a
+    // security request on EVERY connection, including the CLI's SUOTA/console
+    // link -- and once a bond existed the ring the Mac had forgotten, that
+    // request triggered an encryption/pairing attempt that failed and dropped
+    // the link ~1.4 s in, BEFORE any SUOTA block. That breaks the recovery
+    // path. macOS initiates pairing (first pair via Settings) and
+    // re-encryption (bonded reconnect, for HID) on its own, so we lose
+    // nothing by staying silent -- and the SUOTA/console link is never
+    // disturbed.
+    .security_request_scenario = DEF_SEC_REQ_NEVER
 };
 
 /*
