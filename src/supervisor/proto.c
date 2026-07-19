@@ -227,21 +227,6 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
         sr08_safeboot_arm();
         snprintf(reply, cap, "OK safe armed (next boot is SAFE)");
 
-    } else if (strcmp(verb, "retpaint") == 0) {
-        // X0c EXPERIMENT: paint the unclaimed band; then safe + reboot,
-        // and retprobe on the next connection reads what survived.
-        sr08_persist_paint();
-        snprintf(reply, cap, "OK retpaint");
-
-    } else if (strcmp(verb, "retprobe") == 0) {
-        sr08_persist_probe(reply, cap);
-
-    } else if (strcmp(verb, "reboot") == 0) {
-        // X0c EXPERIMENT: console-driven reset so probe cycles need no
-        // finger. On the ring this never returns (the reply is the drop).
-        snprintf(reply, cap, "OK reboot");
-        sr08_reboot();
-
     } else if (strcmp(verb, "run") == 0) {
         // Bytecode arrives over the dedicated binary characteristic (ring)
         // or the harness's push_file (emulator); run is control, not bulk.

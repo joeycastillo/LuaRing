@@ -15,7 +15,6 @@ void sr08_ring_ota_lock(bool locked);
 // .noinit magic pattern that survives watchdog resets: three consecutive
 // boots that never reach the healthy mark and both the console profile add
 // and the supervisor arm are skipped -- a plain advertising, SUOTA-able ring.
-void sr08_ring_persist_capture(void);      // X0c EXPERIMENT: snapshot the band BEFORE strike/latch
 void sr08_ring_breaker_boot_strike(void);  // FIRST thing every boot (pre-GATT-db)
 bool sr08_ring_breaker_tripped(void);      // >3 strikes
 void sr08_ring_breaker_healthy(void);      // 60s-uptime timer: clear the count

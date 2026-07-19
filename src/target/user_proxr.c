@@ -306,9 +306,6 @@ static void app_wakeup_cb(void)
 
 void user_app_on_init(void)
 {
-    // X0c EXPERIMENT: snapshot the retained band BEFORE the strike and the
-    // latch rewrite the marks — this is the probe's whole readout.
-    sr08_ring_persist_capture();
     // The strike comes FIRST -- before the GATT database is built -- so a
     // crash loop anywhere in boot counts toward the breaker, not just
     // supervisor wedges. Cleared by 60 s of clean uptime (healthy_cb).
