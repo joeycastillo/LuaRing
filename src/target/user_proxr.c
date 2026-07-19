@@ -162,6 +162,24 @@ void sr08_console_create_db(void)
     }
 }
 
+// A4 rung 1: SAFE has no keyboard — the profile never enters the DB
+// (structurally cannot type; immune to host HID-grabs). Same skipped-add
+// continuation as the console's breaker gate above.
+void sr08_hogpd_create_db(void)
+{
+    if (!sr08_safeboot_active())
+    {
+        hid_hogpd_create_db();
+        return;
+    }
+    arch_printf("hogpd SKIPPED (SAFE)\r\n");
+    if (app_db_init())
+    {
+        ke_state_set(TASK_APP, APP_CONNECTABLE);
+        CALLBACK_ARGS_0(user_app_callbacks.app_on_db_init_complete);
+    }
+}
+
 // One reply, chunked into <=20-byte notifications on CONSOLE_TX. Bounded:
 // reply cap 128 + '\n' = 129 bytes -> at most 7 notify messages; custs1
 // serializes them internally (CUSTS1_BUSY / KE_MSG_SAVED).

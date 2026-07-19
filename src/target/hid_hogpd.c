@@ -107,6 +107,7 @@ void hid_hogpd_create_db(void)
 // -- Enable on connect: the framework calls this via app_prf_enable.
 void hid_hogpd_enable(uint8_t conidx)
 {
+    if (sr08_safeboot_active()) return;   // A4: no profile in the DB — nothing to enable
     s_conidx    = conidx;
     s_connected = true;
     s_base      = 1;         // fresh link: plain until encrypt_ind bumps it
@@ -156,6 +157,7 @@ void hid_hogpd_advertise_operation(void)
 
 void sr08_ble_hid_present(bool on)
 {
+    if (sr08_safeboot_active()) return;   // A4: SAFE never advertises a keyboard
     if (s_hid_present == on) return;
     s_hid_present = on;
     // Best-effort live swap for the while-advertising case (rerun-modal

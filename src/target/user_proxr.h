@@ -190,6 +190,10 @@ void user_app_on_set_dev_config_complete(void);
 arch_main_loop_callback_ret_t user_on_system_powered(void);
 void app_advertise_complete(const uint8_t status);
 
+// A4 rung 1: SAFE-aware wrapper wired into the prf-funcs table in place of
+// hid_hogpd_create_db — skips the keyboard profile when this boot is SAFE.
+void sr08_hogpd_create_db(void);
+
 #if (BLE_SUOTA_RECEIVER)
 /**
  ****************************************************************************************
