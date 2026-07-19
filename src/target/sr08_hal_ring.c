@@ -576,6 +576,27 @@ bool sr08_ring_breaker_tripped(void)
 void sr08_ring_breaker_healthy(void) { breaker->count = 0; }
 bool sr08_ring_breaker_clear(void)   { breaker->count = 0; return true; }
 
+// ------------------------------------------------------- safeboot mark --
+// A5: one retained word just past the breaker (the breaker occupies
+// 0x90..0x97 of the same empirically-proven retention region — survives
+// WDG and SW resets, dies with power, which is exactly the contract:
+// power loss always exits SAFE). ARM writes the magic; the NEXT boot
+// consumes and clears it in sr08_ring_safeboot_latch, so SAFE never
+// survives a reboot. Magic deliberately differs from BREAKER_MAGIC.
+#define SAFEBOOT_MAGIC     0x53414645u   // "SAFE"
+#define SR08_SAFEBOOT_ADDR 0x07FD0098u   // breaker + 8
+static uint32_t * const safeboot_mark = (uint32_t *)SR08_SAFEBOOT_ADDR;
+static bool s_safeboot;                  // latched for this boot
+
+void sr08_safeboot_arm(void)    { *safeboot_mark = SAFEBOOT_MAGIC; }
+bool sr08_safeboot_active(void) { return s_safeboot; }
+
+void sr08_ring_safeboot_latch(void)
+{
+    s_safeboot = (*safeboot_mark == SAFEBOOT_MAGIC);
+    *safeboot_mark = 0;   // consume: the boot after this one is normal
+}
+
 // ------------------------------------------------------------------ init --
 
 void sr08_hal_init(void)

@@ -291,6 +291,7 @@ void user_app_on_init(void)
     // crash loop anywhere in boot counts toward the breaker, not just
     // supervisor wedges. Cleared by 60 s of clean uptime (healthy_cb).
     sr08_ring_breaker_boot_strike();
+    sr08_ring_safeboot_latch();   // A5: consume the SAFE mark before anything reads it
     default_app_on_init();
     arch_printf("Booted now\r\n");
 }

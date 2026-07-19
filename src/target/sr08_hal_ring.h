@@ -20,6 +20,11 @@ bool sr08_ring_breaker_tripped(void);      // >3 strikes
 void sr08_ring_breaker_healthy(void);      // 60s-uptime timer: clear the count
 bool sr08_ring_breaker_clear(void);        // console verb; always true
 
+// A5 safeboot mark: consumed FIRST thing every boot, after the strike, so
+// nothing that reads sr08_safeboot_active() ever sees a stale mark. Lives
+// just past the breaker in the same retention region (dies with power).
+void sr08_ring_safeboot_latch(void);       // FIRST thing every boot, after the strike
+
 // wkupct registration (both-edge capture via polarity flipping). Called at
 // boot and by periph_init on every wake from sleep.
 void sr08_ring_touch_bootstrap(void);
