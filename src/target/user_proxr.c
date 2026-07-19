@@ -40,6 +40,7 @@
 #include "app_callback.h"         // CALLBACK_ARGS_0
 #include "user_callback_config.h" // user_app_callbacks (static const per-TU)
 #include "app_customs.h"          // app_custs1_create_db
+#include "app_prf_perm_types.h"   // app_set_prf_srv_perm, SRV_PERM_* (A1 gates)
 #include "custs1_task.h"          // CUSTS1_VAL_WRITE_IND / CUSTS1_VAL_NTF_REQ
 #include "prf.h"                  // prf_get_task_from_id
 #include "user_custs1_def.h"      // console attribute indices
@@ -292,6 +293,19 @@ void user_app_on_init(void)
     // supervisor wedges. Cleared by 60 s of clean uptime (healthy_cb).
     sr08_ring_breaker_boot_strike();
     sr08_ring_safeboot_latch();   // A5: consume the SAFE mark before anything reads it
+    // A1: the gate is a boot decision, set before the GATT DB is built.
+    // Rung 2 (normal): every service requires an encrypted link — UNAUTH,
+    // Level 2, the macOS HID-attach floor; MITM is enforced at the pairing
+    // window (A2), not here. Rungs 0 (tripped) and 1 (SAFE): ENABLE — the
+    // unencrypted recovery/service surface, today's proven flash path.
+    {
+        bool open = sr08_safeboot_active() || sr08_ring_breaker_tripped();
+        app_prf_srv_perm_t p = open ? SRV_PERM_ENABLE : SRV_PERM_UNAUTH;
+        app_set_prf_srv_perm(TASK_ID_CUSTS1, p);
+        app_set_prf_srv_perm(TASK_ID_SUOTAR, p);
+        app_set_prf_srv_perm(TASK_ID_BASS,   p);
+        app_set_prf_srv_perm(TASK_ID_HOGPD,  SRV_PERM_UNAUTH); // absent at rungs 0/1 (Task 6)
+    }
     default_app_on_init();
     arch_printf("Booted now\r\n");
 }
