@@ -19,6 +19,7 @@
 //                        3.6 V (adc_58x.c:154-188) -> mV = sample*3600/2048
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "adc.h"
@@ -599,12 +600,72 @@ static uint32_t * const safeboot_mark = (uint32_t *)((uint8_t *)&__StackLimit - 
 static bool s_safeboot;                  // latched for this boot
 
 void sr08_safeboot_arm(void)    { *safeboot_mark = SAFEBOOT_MAGIC; }
-bool sr08_safeboot_active(void) { return s_safeboot; }
+// EXPERIMENT (X0c): pinned TRUE — every boot is rung 1 (open console, fef5
+// identity, no HID) so probe cycles need no pairing. REVERT WITH EXPERIMENT.
+bool sr08_safeboot_active(void) { (void)s_safeboot; return true; }
 
 void sr08_ring_safeboot_latch(void)
 {
     s_safeboot = (*safeboot_mark == SAFEBOOT_MAGIC);
     *safeboot_mark = 0;   // consume: the boot after this one is normal
+}
+
+// ---------------------------------------------- X0c retention probe --
+// EXPERIMENT (2026-07-19): two placements of the marks have now failed to
+// survive a hand-driven reboot (0x07FD0090: eaten by .bss growth;
+// __StackLimit-0x20: eaten by an unidentified boot-time writer, prime
+// suspect the app boot stack overshooting its 0x600 reservation). This
+// instrument paints the whole unclaimed band [__bss_end__..__StackLimit)
+// with a sentinel, and the FIRST act of the next boot (before the strike
+// and the latch rewrite the marks) snapshots what survived: the raw mark
+// words, the dirty extent of the band, and the contiguous dirty run just
+// below __StackLimit (= stack-splash depth). Delete with the experiment.
+extern uint32_t __bss_end__;
+#define PAINT_WORD 0xA5A5A5A5u
+
+static struct {
+    uint32_t brk_magic, brk_count, safe_word;
+    uint32_t dirty, lo, hi, splash;
+    bool     valid;
+} persist_snap;
+
+void sr08_ring_persist_capture(void)
+{
+    uint32_t *lo = (uint32_t *)&__bss_end__;
+    uint32_t *hi = (uint32_t *)&__StackLimit;
+    persist_snap.brk_magic = breaker->magic;
+    persist_snap.brk_count = breaker->count;
+    persist_snap.safe_word = *safeboot_mark;
+    persist_snap.dirty = 0; persist_snap.lo = 0; persist_snap.hi = 0;
+    for (uint32_t *p = lo; p < hi; p++) {
+        if (*p != PAINT_WORD) {
+            persist_snap.dirty++;
+            if (persist_snap.lo == 0) persist_snap.lo = (uint32_t)p;
+            persist_snap.hi = (uint32_t)p;
+        }
+    }
+    uint32_t *p = hi;
+    while (p > lo && *(p - 1) != PAINT_WORD) p--;
+    persist_snap.splash = (uint32_t)hi - (uint32_t)p;
+    persist_snap.valid = true;
+}
+
+void sr08_persist_paint(void)
+{
+    for (uint32_t *p = (uint32_t *)&__bss_end__;
+         p < (uint32_t *)&__StackLimit; p++)
+        *p = PAINT_WORD;
+}
+
+void sr08_persist_probe(char *out, unsigned cap)
+{
+    if (!persist_snap.valid) { snprintf(out, cap, "ERR probe: no capture"); return; }
+    snprintf(out, cap,
+        "OK probe brk=%08lx/%lu safe=%08lx dirty=%lu lo=%08lx hi=%08lx splash=%lu",
+        (unsigned long)persist_snap.brk_magic, (unsigned long)persist_snap.brk_count,
+        (unsigned long)persist_snap.safe_word, (unsigned long)persist_snap.dirty,
+        (unsigned long)persist_snap.lo, (unsigned long)persist_snap.hi,
+        (unsigned long)persist_snap.splash);
 }
 
 // ------------------------------------------------------------------ init --

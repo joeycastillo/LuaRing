@@ -83,6 +83,15 @@ void sr08_reboot(void);
 void sr08_safeboot_arm(void);
 bool sr08_safeboot_active(void);
 
+// EXPERIMENT (X0c retention probe, 2026-07-19, bench log 20260719-x0):
+// map what actually survives a reset in the unclaimed band between
+// __bss_end__ and __StackLimit. paint fills the band with a sentinel
+// pattern; probe reports what THIS boot found there, captured before
+// the breaker strike / safeboot latch rewrite the marks. Sim: honest
+// no-ops. Delete with the experiment.
+void sr08_persist_paint(void);
+void sr08_persist_probe(char *out, unsigned cap);
+
 // -- BLE HID as a mode (trapdoor, 9.5). present() LATCHES the advertised
 // identity (console <-> HID keyboard): immediate in the sim; on the ring
 // it lands now if advertising, else at the next adv start (9.6).

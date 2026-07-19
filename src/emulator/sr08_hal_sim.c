@@ -1,4 +1,5 @@
 // sr08_hal_sim.c — the emulator backend. All state, no hardware.
+#include <stdio.h>
 #include <string.h>
 
 #include "hal/sr08_hal.h"
@@ -169,6 +170,13 @@ unsigned sim_reboots(void)         { return sim.reboots; }
 
 void sr08_safeboot_arm(void)    { sim.safeboot_armed = true; }
 bool sr08_safeboot_active(void) { return sim.safeboot_active; }
+
+// X0c EXPERIMENT: the sim has no retained band; both are honest no-ops.
+void sr08_persist_paint(void) {}
+void sr08_persist_probe(char *out, unsigned cap)
+{
+    snprintf(out, cap, "OK probe (sim: no retained band)");
+}
 bool sim_safeboot_armed(void)   { return sim.safeboot_armed; }
 // The ring's boot latch, modeled: consume the mark into this-boot state.
 void sim_boot(void)
