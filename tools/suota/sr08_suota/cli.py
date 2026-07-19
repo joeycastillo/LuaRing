@@ -115,8 +115,10 @@ def cmd_push(args, log) -> int:
     # One event loop for resolve -> confirm -> push: the discovered BLEDevice
     # is reused for the connection (no re-scan race - the ring advertises
     # sparsely), and CoreBluetooth delegates are bound to the loop that made them.
+    # 30 s scan, not 10: a tripped or idle ring advertises sparsely enough that
+    # a 10 s window loses the race (bench 2026-07-18).
     async def flow():
-        hit = await transport.find_device(args.device, timeout=10.0)
+        hit = await transport.find_device(args.device, timeout=30.0)
         if not args.yes:
             built = datetime.datetime.fromtimestamp(img.timestamp)
             print()
