@@ -77,15 +77,13 @@ void hid_hogpd_create_db(void)
                          gapm_profile_task_add_cmd, sizeof(struct hogpd_db_cfg));
 
     req->operation   = GAPM_PROFILE_TASK_ADD;
-    // Apple requires BLE HID characteristics behind encryption, or macOS/iOS
-    // bond the ring and label it "Keyboard" (from the appearance) but NEVER
-    // attach a HID input device -- so keystrokes route nowhere (bench
-    // 2026-07-18). The SDK hardcodes the report chars to PERM(RD/NTF, ENABLE)
-    // = no security, so the requirement must come from the SERVICE level
-    // (hogpd.c:333 uses sec_lvl & PERM_MASK_SVC_AUTH). SRV_PERM_AUTH =
-    // authenticated encryption, matching our DisplayOnly+MITM pairing; the
-    // default get_user_prf_srv_perm() is SRV_PERM_ENABLE (no encryption).
-    req->sec_lvl     = SRV_PERM_AUTH;
+    // NOTE (2026-07-18): SRV_PERM_AUTH here (Apple's encrypted-HID rule) made
+    // macOS try to pair on EVERY connection to attach the keyboard, which the
+    // windowed pairing rejects -> console/SUOTA drop and the ring can't be
+    // reflashed. Reverted to the default while the HID-attach-without-breaking-
+    // console problem gets a real design pass. Keystrokes won't route until
+    // then; flashability comes first.
+    req->sec_lvl     = get_user_prf_srv_perm(TASK_ID_HOGPD);
     req->prf_task_id = TASK_ID_HOGPD;
     req->app_task    = TASK_APP;
     req->start_hdl   = 0;
