@@ -497,9 +497,16 @@ bool sr08_ring_pair_window(void)     { return ring_pair_window; }
 // ---------------------------------------------------------------- reboot --
 // The carousel's boot? escape. A full reset re-zeroes retention (so the RAM
 // bond is cleared) and drops every link -> a clean advertising console.
-// NOTE: each reset is a boot-loop-breaker strike; three inside its window
-// could trip it (ring keeps advertising + heals in 60 s, so not fatal).
-void sr08_reboot(void) { platform_reset(RESET_NO_ERROR); }
+// boot? is a DELIBERATE reboot and is only reachable once the shell is
+// running (a healthy boot), so clear the breaker first -- otherwise
+// spamming boot? during testing trips the anti-crash breaker (bench
+// 2026-07-18). Crash loops and SUOTA reboots don't come through here, so
+// they still strike normally.
+void sr08_reboot(void)
+{
+    sr08_ring_breaker_healthy();   // a hand-driven reboot is not a crash strike
+    platform_reset(RESET_NO_ERROR);
+}
 
 // --------------------------------------------------------------- battery --
 
