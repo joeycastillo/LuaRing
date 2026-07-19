@@ -1,0 +1,13 @@
+# A4 rung 1: a SAFE boot announces itself, wake-on-tap shows SAFE (an
+# unencrypted ring never claims rEAdY), the window-close restore keeps
+# the truth, and the NEXT boot exits SAFE back to READY.
+safe
+boot
+assert_display 633F1B5B00
+# window-close restore: open the window, let it lapse, SAFE comes back
+pair
+wait 61000
+assert_display 633F1B5B00
+# the mark was consumed: a second boot is a normal locked boot
+boot
+assert_display 185B3F7C6E

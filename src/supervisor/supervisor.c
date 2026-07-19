@@ -130,7 +130,9 @@ static void pump_guest(void)
 void supervisor_init(void)
 {
     running = true;
-    supervisor_status_set("READY", SR08_LIGHT_OK);   // nothing loaded, nothing ran
+    // A4: the boot announces its rung. SAFE (rung 1) must never claim to
+    // be the locked ring — the one thing an unencrypted ring can't do.
+    supervisor_status_set(sr08_safeboot_active() ? "SAFE" : "READY", SR08_LIGHT_OK);
     sr08_display_power(true);   // panel policy is the supervisor's
     gesture_init();
     clock_init();
@@ -254,7 +256,8 @@ void supervisor_step(void)
         // stores what was passed (uppercasing happens at render), so the
         // literal here matches the "PAIr" we set, case and all.
         if (strcmp(supervisor_status_text(), "PAIr") == 0)
-            supervisor_status_set("READY", SR08_LIGHT_OK);
+            supervisor_status_set(sr08_safeboot_active() ? "SAFE" : "READY",
+                                  SR08_LIGHT_OK);
         sapi_raise_event();                  // wake the shell to re-render
     }
 
