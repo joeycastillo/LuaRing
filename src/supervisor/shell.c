@@ -21,12 +21,13 @@ static shell_mode_t mode;
 static bool         awake;
 static uint32_t     woke_at;
 static bool         rerun_request;
-static uint8_t      page;           // 0 = run ?, 1 = PAIr?, 2 = boot?
+static uint8_t      page;           // 0 = run ?, 1 = PAIr?, 2 = boot?, 3 = SAFE?
 static bool         pair_request;
 static bool         reboot_request;  // carousel boot? -> sr08_reboot (bench guardrail)
+static bool         safeboot_request;   // carousel SAFE? -> arm + reboot (A5)
 static bool         pair_shown;      // ceremony was on last step (falling-edge wake)
 
-#define SHELL_PAGES 3u
+#define SHELL_PAGES 4u
 
 // Advance the carousel, skipping run ? (page 0) when no blob is staged.
 static uint8_t next_page(uint8_t p)
@@ -57,6 +58,13 @@ bool shell_take_reboot(void)
     return r;
 }
 
+bool shell_take_safeboot(void)
+{
+    bool r = safeboot_request;
+    safeboot_request = false;
+    return r;
+}
+
 // A fault with a known source line alternates name <-> "L <line>" on the
 // flash beat (interim §4): triage on the finger, diagnosis on the console.
 static bool alternating(void)
@@ -69,7 +77,7 @@ static bool alternating(void)
 static void render(void)
 {
     if (mode == SHELL_MODAL) {
-        static const char *labels[SHELL_PAGES] = { "run ?", "PAIr?", "boot?" };
+        static const char *labels[SHELL_PAGES] = { "run ?", "PAIr?", "boot?", "SAFE?" };
         script_show_text(labels[page]);
         return;
     }
@@ -100,6 +108,7 @@ static void shell_init(void)
     page = 0;
     pair_request = false;
     reboot_request = false;
+    safeboot_request = false;
     pair_shown = false;
     script_display_power(true);
     render();
@@ -123,7 +132,8 @@ static uint32_t shell_step(void)
         } else if (g == SCRIPT_GESTURE_LONG_TAP) {
             if (page == 0)      rerun_request = true;   // ...and the commit.
             else if (page == 1) pair_request = true;
-            else                reboot_request = true;  // boot?: the clean-slate escape
+            else if (page == 2) reboot_request = true;  // boot?: the clean-slate escape
+            else                safeboot_request = true; // SAFE?: rung 1, one boot's worth
             mode = SHELL_STATUS;
         } else {
             // tap advances, wrapping; run ? is skipped when no blob is staged.

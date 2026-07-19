@@ -105,6 +105,13 @@ static void pump_guest(void)
         }
         if (shell_take_reboot())
             sr08_reboot();   // full reset: clears the bond, drops links (never returns on the ring)
+        if (shell_take_safeboot()) {
+            // A5: the offer resolves into the state — arm the mark, then
+            // the same full reset as boot? (never returns on the ring;
+            // the sim counts it and `boot` consumes the mark).
+            sr08_safeboot_arm();
+            sr08_reboot();
+        }
         return;
     }
     if (active_guest != &VM_GUEST) return;

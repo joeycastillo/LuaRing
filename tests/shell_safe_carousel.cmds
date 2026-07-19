@@ -1,0 +1,25 @@
+# A5: the carousel gains SAFE? after boot? — run ? -> PAIr? -> boot? ->
+# SAFE? -> (wrap) run ?. Long-press on SAFE? arms the mark and requests
+# the reset (the offer resolves into the state at the next boot).
+push_file build/tests/show_hi.rbc
+touch 700
+assert_display 187038001D
+touch
+assert_display 1F3F10181D
+touch
+assert_display 7A78785A1D
+touch
+assert_display 633F1B5B1D
+touch
+assert_display 187038001D
+touch
+assert_display 1F3F10181D
+touch
+assert_display 7A78785A1D
+touch
+assert_display 633F1B5B1D
+assert_safeboot_armed 0
+assert_reboots 0
+touch 700
+assert_safeboot_armed 1
+assert_reboots 1

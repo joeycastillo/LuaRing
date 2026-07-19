@@ -25,4 +25,10 @@ bool shell_take_pair(void);
 // guardrail -- the clean-slate escape when BLE trust wedges). Poll-and-clear.
 bool shell_take_reboot(void);
 
+// The carousel's SAFE? page commits the same deferred way: a parked request
+// the supervisor collects after the step, arms the safeboot mark, then
+// sr08_reboot()s -- rung 1, the unencrypted full-surface recovery boot (A5).
+// Poll-and-clear.
+bool shell_take_safeboot(void);
+
 #endif
