@@ -30,6 +30,15 @@ BC_UUID = "9072e8fd-2c2c-4da9-a6e6-ec3192afe3e2"   # bytecode in: binary stream 
 RX_MAX = 120        # the RX characteristic's max_length (user_custs1_def.h)
 TOUCH_TAP_MS = 80   # a plain "touch" in .cmds: press this long
 
+STALE_BOND_HINT = (
+    "{who} dropped the link almost immediately: the classic stale-bond "
+    "signature (the ring rebooted and lost its RAM bond; this host kept "
+    "the old key) — or the ring is gated and unbonded. Fix: System "
+    "Settings > Bluetooth > Forget the ring, then re-pair via the ring's "
+    "PAIr? carousel — or use SAFE? on the ring for the unencrypted "
+    "surface. ({err})"
+)
+
 # Verbs the emulator harness implements outside the shared protocol layer --
 # they drive the SIMULATION, not the device, and cannot run on hardware.
 SIM_ONLY_VERBS = {"set_battery_mv"}
@@ -118,14 +127,27 @@ class Console:
         hit = await find_device(query, timeout=timeout)
         client = BleakClient(hit.device if hit.device is not None else hit.address)
         await client.connect()
+        import time
+        connected_at = time.monotonic()
         try:
             await client.start_notify(TX_UUID, self._on_notify)
-        except Exception as e:
-            await client.disconnect()
-            raise ConsoleError(
-                f"console service not reachable on {hit.name or hit.address} "
-                f"(is the Stage-2 image flashed?): {e}"
-            ) from e
+        except Exception as first:
+            # Prime-the-bond (A7): on a gated ring the FIRST touch of an
+            # encrypted characteristic fails while the OS elevates the
+            # link from the stored bond — nothing queues behind pairing.
+            # Wait out the elevation and retry once.
+            await asyncio.sleep(2.0)
+            try:
+                await client.start_notify(TX_UUID, self._on_notify)
+            except Exception as e:
+                await client.disconnect()
+                if time.monotonic() - connected_at < 4.0:
+                    raise ConsoleError(STALE_BOND_HINT.format(
+                        who=hit.name or hit.address, err=e)) from e
+                raise ConsoleError(
+                    f"console service not reachable on {hit.name or hit.address} "
+                    f"(is the Stage-2 image flashed?): {e}"
+                ) from e
         self._client = client
         return hit.name or hit.address
 

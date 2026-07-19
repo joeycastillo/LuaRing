@@ -242,7 +242,13 @@ async def _push_once(image_data: bytes, opts, log, attempt: int, device=None) ->
     started = time.monotonic()
     try:
         session = SuotaSession(client, log)
-        await session.start()
+        try:
+            await session.start()
+        except Exception:
+            # Prime-the-bond (A7): first gated touch may fail while the OS
+            # elevates the link; one bounded retry.
+            await asyncio.sleep(2.0)
+            await session.start()
 
         chunk = 20 if opts.force_chunk_20 else max(20, client.mtu_size - 3)
         pd_size = await _read_patch_data_char_size(client, log)
@@ -265,7 +271,13 @@ async def _push_once(image_data: bytes, opts, log, attempt: int, device=None) ->
         ack_mode = None
         for index, (offset, block) in enumerate(blocks):
             if disconnected.is_set():
-                raise PushError(f"disconnected before block {index + 1}/{len(blocks)} (offset {offset})")
+                msg = f"disconnected before block {index + 1}/{len(blocks)} (offset {offset})"
+                if time.monotonic() - started < 4.0 and index == 0:
+                    msg += (" — the ~2s drop is the stale-bond signature: the host kept a "
+                            "key the ring lost (or the ring is gated and unbonded). Forget "
+                            "the ring in System Settings and re-pair via PAIr?, or enter "
+                            "SAFE? on the ring for the unencrypted surface.")
+                raise PushError(msg)
             if not ack_mode:
                 session.check_errors()
             if len(block) != current_len:
