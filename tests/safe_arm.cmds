@@ -1,0 +1,10 @@
+# A5/A6: the `safe` verb arms the safeboot mark (the CLI --open path).
+# The mark is consumed by the next boot and never survives to the one
+# after — SAFE is a one-boot state (power loss also clears it: RAM).
+assert_safeboot_armed 0
+safe
+assert_safeboot_armed 1
+boot
+assert_safeboot_armed 0
+boot
+assert_safeboot_armed 0

@@ -75,6 +75,14 @@ void sr08_pair_window_set(bool open);
 // ring; the sim records the request.
 void sr08_reboot(void);
 
+// SAFE mode (encrypt-everything amendment A4/A5): arm marks the NEXT
+// boot as SAFE (rung 1 — unencrypted full surface, no HID); active
+// reports whether THIS boot consumed the mark. The mark lives in
+// retained RAM on the ring (dies with power) and is cleared by the boot
+// that reads it — SAFE never survives a reboot.
+void sr08_safeboot_arm(void);
+bool sr08_safeboot_active(void);
+
 // -- BLE HID as a mode (trapdoor, 9.5). present() LATCHES the advertised
 // identity (console <-> HID keyboard): immediate in the sim; on the ring
 // it lands now if advertising, else at the next adv start (9.6).

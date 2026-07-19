@@ -197,6 +197,22 @@ int main(int argc, char **argv)
                          n, sim_reboots());
             }
 
+        } else if (strcmp(verb, "boot") == 0) {
+            sim_boot();          // consume the armed mark, like the ring's latch
+            supervisor_init();   // a fresh boot: status word, shell, quiesce
+            snprintf(reply, sizeof reply, "OK boot");
+        } else if (strcmp(verb, "assert_safeboot_armed") == 0) {
+            unsigned n;
+            if (sscanf(p, "assert_safeboot_armed %u", &n) != 1) {
+                snprintf(reply, sizeof reply, "ERR assert_safeboot_armed needs 0|1");
+            } else if ((unsigned)sim_safeboot_armed() == n) {
+                snprintf(reply, sizeof reply, "OK assert_safeboot_armed");
+            } else {
+                snprintf(reply, sizeof reply,
+                         "ERR assert_safeboot_armed expected %u actual %u",
+                         n, (unsigned)sim_safeboot_armed());
+            }
+
         } else if (strcmp(verb, "assert_hid_present") == 0) {
             // Task 10: sim-only observable of the advertised identity latch
             // (HID vs console) -- harness verb, the ring has no such probe.

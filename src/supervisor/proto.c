@@ -219,6 +219,14 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
                  ? "OK breaker_clear"
                  : "OK breaker_clear (no breaker on this backend)");
 
+    } else if (strcmp(verb, "safe") == 0) {
+        // A6: arm SAFE for the next boot. Arm only — the reset comes from
+        // the caller (the CLI flashes and lets SUOTA reboot; the carousel
+        // commits its own sr08_reboot). Settable only over a channel you
+        // already hold: a cold radio can never open the ring.
+        sr08_safeboot_arm();
+        snprintf(reply, cap, "OK safe armed (next boot is SAFE)");
+
     } else if (strcmp(verb, "run") == 0) {
         // Bytecode arrives over the dedicated binary characteristic (ring)
         // or the harness's push_file (emulator); run is control, not bulk.

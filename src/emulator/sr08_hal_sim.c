@@ -26,6 +26,8 @@ static struct {
     bool ble_hid_present;   // 9.5: the latched advertised identity (HID vs console)
     unsigned ble_disconnects;   // 9.5: supervisor-issued slot reclaims (observability)
     unsigned reboots;       // carousel boot? requests (observability; no real reset)
+    bool safeboot_armed;    // the retained-RAM mark (A5)
+    bool safeboot_active;   // this boot consumed the mark
 } sim;
 
 void sr08_hal_init(void)
@@ -164,6 +166,16 @@ bool     sim_ble_hid_present(void) { return sim.ble_hid_present; }
 // prove the carousel boot? path fires.
 void     sr08_reboot(void)         { sim.reboots++; }
 unsigned sim_reboots(void)         { return sim.reboots; }
+
+void sr08_safeboot_arm(void)    { sim.safeboot_armed = true; }
+bool sr08_safeboot_active(void) { return sim.safeboot_active; }
+bool sim_safeboot_armed(void)   { return sim.safeboot_armed; }
+// The ring's boot latch, modeled: consume the mark into this-boot state.
+void sim_boot(void)
+{
+    sim.safeboot_active = sim.safeboot_armed;
+    sim.safeboot_armed  = false;
+}
 
 // -- puppet strings -------------------------------------------
 void sim_clock_advance(uint32_t ms)  { sim.now_ms += ms; }
