@@ -438,10 +438,14 @@ void user_on_tk_exch(uint8_t conidx, struct gapc_bond_req_ind const *param)
         sup_pair_passkey(passkey);
         app_easy_security_tk_exch(conidx, (uint8_t *)&passkey, sizeof(passkey), true);
     } else {
-        // No display path (e.g. Just Works negotiated with a NoInputNoOutput
-        // peer): TK is zero.
+        // A2: no display path means the negotiation fell to Just Works —
+        // an unauthenticated key. This ring only mints MITM-protected
+        // bonds, so refuse and let the host surface the failure. (The
+        // UNAUTH *gates* say Level 2 suffices to talk to an existing
+        // bond; the *window* says only authenticated bonds get made.
+        // Two different knobs — amendment A1 vs A2.)
         uint32_t passkey = 0;
-        app_easy_security_tk_exch(conidx, (uint8_t *)&passkey, sizeof(passkey), true);
+        app_easy_security_tk_exch(conidx, (uint8_t *)&passkey, sizeof(passkey), false);
     }
 }
 
