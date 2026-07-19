@@ -19,6 +19,7 @@ from bleak.exc import BleakError
 from . import protocol
 
 DEFAULT_NAME_FILTER = "SR08"
+SUOTA_SERVICE_16BIT = "FEF5"   # the ring always exposes this (console+SUOTA)
 
 
 class DeviceError(Exception):
@@ -60,18 +61,95 @@ async def scan(timeout: float = 5.0, all_devices: bool = False) -> list[ScanHit]
     return hits
 
 
-async def find_device(query: str | None, timeout: float = 5.0) -> ScanHit:
-    """Resolve a device by UUID/name substring, or the single SR08 in range. Never guesses."""
-    hits = await scan(timeout=timeout, all_devices=query is not None)
+def _matches_request(name: str, address: str, query: str | None) -> bool:
+    """Does a candidate (by name + address) satisfy the request? One predicate
+    so held-link and advertise-scan resolution agree on identity. No query =>
+    the default SR08 name filter; a query matches the address exactly or the
+    name as a case-insensitive substring."""
     if query:
         q = query.upper()
-        matches = [h for h in hits if h.address.upper() == q or (q in h.name.upper() and h.name)]
-    else:
-        matches = hits  # scan() already filtered to SR08 names
+        return address.upper() == q or (bool(name) and q in name.upper())
+    return DEFAULT_NAME_FILTER in name.upper()
+
+
+def retrieve_held_device(query: str | None, log=None) -> "ScanHit | None":
+    """macOS only: if the Mac already holds a live link to the ring, return a
+    ScanHit that rides it -- no scan.
+
+    A bonded ring auto-grabbed by macOS stops advertising, so an advertise-
+    scan can never see it; but the held link itself is live and every service
+    on it (console, SUOTA) works. This is the same trick rescue_over_link.py
+    uses, folded into the normal resolution path so the whole CLI works
+    against a bonded ring. Returns None on any non-CoreBluetooth platform, or
+    when nothing suitable is held (caller then falls back to scan).
+
+    The CentralManagerDelegate created here TRAVELS WITH the peripheral inside
+    the BLEDevice details tuple -- bleak's CoreBluetooth backend needs that
+    exact delegate to connect() onto the existing link.
+    """
+    try:
+        from Foundation import NSUUID
+        from CoreBluetooth import CBUUID
+        from bleak.backends.corebluetooth.CentralManagerDelegate import CentralManagerDelegate
+        from bleak.backends.device import BLEDevice
+    except Exception:
+        return None  # not macOS / CoreBluetooth: scan is the only path
+
+    try:
+        delegate = CentralManagerDelegate.alloc().init()   # blocks until powered-on
+    except Exception:
+        return None
+    if delegate is None:
+        return None
+    cm = delegate.central_manager
+
+    peris = []
+    # A UUID query resolves precisely and instantly.
+    if query:
+        try:
+            uid = NSUUID.alloc().initWithUUIDString_(query)
+        except Exception:
+            uid = None
+        if uid is not None:
+            peris = list(cm.retrievePeripheralsWithIdentifiers_([uid]) or [])
+    # Otherwise (or if the UUID query matched nothing held), ask which
+    # currently-connected peripherals expose the ring's SUOTA service.
+    if not peris:
+        svc = CBUUID.UUIDWithString_(SUOTA_SERVICE_16BIT)
+        peris = list(cm.retrieveConnectedPeripheralsWithServices_([svc]) or [])
+
+    for p in peris:
+        name = p.name() or ""
+        addr = p.identifier().UUIDString()
+        # Name-check closes the coarse by-service match (FEF5 is not unique to
+        # the ring) and honors an explicit --device query.
+        if not _matches_request(name, addr, query):
+            continue
+        if log:
+            log.info("riding the macOS-held link to %s (%s) -- no scan", name or "(no name)", addr)
+        device = BLEDevice(addr, name or DEFAULT_NAME_FILTER, (p, delegate))
+        return ScanHit(addr, name, 0, "held-link (bonded, not advertising)", device)
+    return None
+
+
+async def find_device(query: str | None, timeout: float = 5.0, log=None) -> ScanHit:
+    """Resolve a device by UUID/name substring, or the single SR08 in range.
+
+    A bonded ring held by macOS does not advertise, so try that held link
+    first (instant) before falling back to an advertise-scan for an unbonded
+    or idle ring. Never guesses.
+    """
+    held = retrieve_held_device(query, log)
+    if held is not None:
+        return held
+    hits = await scan(timeout=timeout, all_devices=query is not None)
+    matches = [h for h in hits if _matches_request(h.name, h.address, query)]
     if len(matches) == 1:
         return matches[0]
     if not matches:
-        raise DeviceError(f"no device matching {query or DEFAULT_NAME_FILTER!r} found in {timeout:.0f}s scan")
+        raise DeviceError(
+            f"no device matching {query or DEFAULT_NAME_FILTER!r} found in "
+            f"{timeout:.0f}s scan (and no macOS-held link)")
     listing = "\n".join(f"  {h.address}  RSSI {h.rssi:4d}  {h.name}" for h in matches)
     raise DeviceError(f"{len(matches)} candidates - pass --device to disambiguate:\n{listing}")
 
@@ -97,9 +175,9 @@ async def gatt_dump(client: BleakClient) -> str:
 
 
 async def enumerate_gatt(query: str, timeout: float, log) -> tuple[ScanHit, str]:
-    hit = await find_device(query, timeout)
+    hit = await find_device(query, timeout, log=log)
     log.info("connecting to %s (%s, RSSI %d)", hit.name or "(no name)", hit.address, hit.rssi)
-    client = BleakClient(hit.address)
+    client = BleakClient(hit.device if hit.device is not None else hit.address)
     await client.connect()
     try:
         dump = await gatt_dump(client)

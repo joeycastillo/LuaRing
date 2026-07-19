@@ -119,12 +119,12 @@ class Console:
         self._lines: asyncio.Queue[str] = asyncio.Queue()
         self._reasm = Reassembler()
 
-    async def open(self, query: str | None, timeout: float = 30.0) -> str:
+    async def open(self, query: str | None, timeout: float = 30.0, log=None) -> str:
         from bleak import BleakClient
 
         from .transport import find_device
 
-        hit = await find_device(query, timeout=timeout)
+        hit = await find_device(query, timeout=timeout, log=log)
         client = BleakClient(hit.device if hit.device is not None else hit.address)
         try:
             await client.connect()

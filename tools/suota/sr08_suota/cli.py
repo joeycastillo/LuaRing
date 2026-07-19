@@ -79,7 +79,7 @@ def _push_script(args, log) -> int:
 
     async def go():
         c = con.Console()
-        name = await c.open(args.device, timeout=args.timeout)
+        name = await c.open(args.device, timeout=args.timeout, log=log)
         log.debug("connected: %s", name)
         try:
             reply = await c.push_blob(blob)
@@ -121,7 +121,7 @@ def cmd_push(args, log) -> int:
     # 30 s scan, not 10: a tripped or idle ring advertises sparsely enough that
     # a 10 s window loses the race (bench 2026-07-18).
     async def flow():
-        hit = await transport.find_device(args.device, timeout=30.0)
+        hit = await transport.find_device(args.device, timeout=30.0, log=log)
         if not args.yes:
             built = datetime.datetime.fromtimestamp(img.timestamp)
             print()
@@ -137,7 +137,7 @@ def cmd_push(args, log) -> int:
         if args.open:
             from . import console as con
             c = con.Console()
-            await c.open(args.device, timeout=args.timeout)
+            await c.open(args.device, timeout=args.timeout, log=log)
             try:
                 reply = await c.verb("safe")
             finally:
@@ -163,7 +163,7 @@ def cmd_verb(args, log) -> int:
 
     async def go():
         c = con.Console()
-        name = await c.open(args.device, timeout=args.timeout)
+        name = await c.open(args.device, timeout=args.timeout, log=log)
         log.debug("connected: %s", name)
         try:
             reply = await c.verb(args.line)
@@ -180,7 +180,7 @@ def cmd_console(args, log) -> int:
 
     async def go():
         c = con.Console()
-        name = await c.open(args.device, timeout=args.timeout)
+        name = await c.open(args.device, timeout=args.timeout, log=log)
         log.info("connected: %s -- one verb per line; quit/EOF exits", name)
         try:
             while True:
@@ -206,7 +206,7 @@ def cmd_run(args, log) -> int:
 
     async def go():
         c = con.Console()
-        name = await c.open(args.device, timeout=args.timeout)
+        name = await c.open(args.device, timeout=args.timeout, log=log)
         log.debug("connected: %s", name)
         try:
             ok, total = await c.run_cmds(args.file, log)
