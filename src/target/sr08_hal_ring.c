@@ -535,24 +535,35 @@ bool sr08_battery_read_complete(uint16_t *out_mv)
 
 // --------------------------------------------------------------- breaker --
 
-#define BREAKER_MAGIC 0x53523038u   // "SR08"
-
-// NOT in retention_mem_area_uninit: that section (top of RAM, 0x07FD476C in
-// the 3b map, above __StackLimit) does NOT survive watchdog resets -- proven
-// on the bench 2026-07-17: a marked count reverted across every WDG cycle
-// while a sentinel in the band below kept its value. The section's design
-// purpose is SLEEP survival; reset re-entry clobbers the RAM top (boot-ROM
-// workspace, by elimination). The SDK's own reset-survival story is
-// STATUS_BASE (nmi_handler.c, 0x07FD0050 on the 585, "always retained RAM"
-// -- crash dumps written there are meant to be read AFTER the reset). The
-// breaker lives just past that dump area, in the same empirically-proven
+// The persist marks (breaker + safeboot) live in the empirically-proven
 // no-man's-land between __HeapLimit and __StackLimit that no linker section
-// claims.
-#define SR08_BREAKER_ADDR 0x07FD0090u   // STATUS_BASE(585) + 0x40
+// claims -- retained across WDG and SW resets, clobbered only by power loss.
+// Boot-ROM workspace clobbers the RAM TOP (retention_mem_area_uninit at
+// __StackTop and above -- proven 2026-07-17: a count there reverted across
+// every WDG cycle), so we anchor to the BOTTOM of the stack, just below
+// __StackLimit.
+//
+// CRITICAL (bench 2026-07-19): these were hardcoded at 0x07FD0090
+// (STATUS_BASE+0x40), correct when the image was 55.5 KB -- but the image
+// COPIED INTO RAM grows upward from 0x07FC0510, and at 64.9 KB (the
+// encrypt-everything build) .data/.bss reached __bss_end__ = 0x07FD16A8,
+// engulfing 0x07FD0090. The boot ROM then overwrote both marks with image
+// bytes EVERY BOOT: the safeboot mark never survived (SAFE booted to READY)
+// and -- silently -- the breaker self-healed to count=1 every boot, DEAD as
+// an anti-brick failsafe. The size gate can't catch this (it checks total
+// bytes, not that a fixed address stays above the image). Fix: anchor to the
+// linker's __StackLimit so image growth can never reach the marks; they now
+// ride the top of the no-man's-land, and the only thing that reaches them is
+// a stack overflow (a crash we can't survive anyway) or budget exhaustion
+// (which the size gate DOES catch).
+extern uint32_t __StackLimit;   // linker symbol: bottom of the stack region
+
+#define BREAKER_MAGIC 0x53523038u   // "SR08"  (kept above for context)
+
 static struct sr08_breaker {
     uint32_t magic;
     uint32_t count;
-} * const breaker = (struct sr08_breaker *)SR08_BREAKER_ADDR;
+} * const breaker = (struct sr08_breaker *)((uint8_t *)&__StackLimit - 0x20);
 
 // Struck FIRST THING every boot (user_app_on_init), BEFORE the GATT database
 // is built -- so a crash loop anywhere in boot (a bad custs1 att_db included)
@@ -577,15 +588,14 @@ void sr08_ring_breaker_healthy(void) { breaker->count = 0; }
 bool sr08_ring_breaker_clear(void)   { breaker->count = 0; return true; }
 
 // ------------------------------------------------------- safeboot mark --
-// A5: one retained word just past the breaker (the breaker occupies
-// 0x90..0x97 of the same empirically-proven retention region — survives
-// WDG and SW resets, dies with power, which is exactly the contract:
-// power loss always exits SAFE). ARM writes the magic; the NEXT boot
-// consumes and clears it in sr08_ring_safeboot_latch, so SAFE never
-// survives a reboot. Magic deliberately differs from BREAKER_MAGIC.
+// A5: one retained word just above the breaker in the same anchored no-
+// man's-land (see the breaker note re: the 2026-07-19 image-growth clobber).
+// Survives WDG and SW resets, dies with power -- exactly the contract:
+// power loss always exits SAFE. ARM writes the magic; the NEXT boot consumes
+// and clears it in sr08_ring_safeboot_latch, so SAFE never survives a
+// reboot. Magic deliberately differs from BREAKER_MAGIC.
 #define SAFEBOOT_MAGIC     0x53414645u   // "SAFE"
-#define SR08_SAFEBOOT_ADDR 0x07FD0098u   // breaker + 8
-static uint32_t * const safeboot_mark = (uint32_t *)SR08_SAFEBOOT_ADDR;
+static uint32_t * const safeboot_mark = (uint32_t *)((uint8_t *)&__StackLimit - 0x10);
 static bool s_safeboot;                  // latched for this boot
 
 void sr08_safeboot_arm(void)    { *safeboot_mark = SAFEBOOT_MAGIC; }

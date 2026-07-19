@@ -68,7 +68,7 @@ TOBJS := $(addprefix $(TBUILD)/obj/,$(addsuffix .o,$(basename $(TARGET_SRCS))))
 .PHONY: target target-objs ota target-clean
 
 target: $(TBUILD)/prox_reporter.bin
-	tools/size_gate.sh $< $(SIZE_BUDGET) $(VM_RESERVE)
+	tools/size_gate.sh $< $(SIZE_BUDGET) $(VM_RESERVE) $(TBUILD)/prox_reporter.map
 
 target-objs: $(TOBJS)
 
