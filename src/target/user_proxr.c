@@ -470,6 +470,43 @@ void user_on_encrypt_ind(uint8_t conidx, uint8_t auth_lvl)
     sup_pair_done();
     hid_hogpd_encrypted();
 }
+
+// Reconnect re-encryption (X1 zombie-hold fix, 2026-07-19). The peer asks
+// the ring to encrypt with a previously-minted bond; with this callback
+// NULL the SDK sends NO GAPC_ENCRYPT_CFM at all, and the host waits
+// forever mid-setup: system-connected but no HID, CoreBluetooth clients
+// can't attach, the hold flaps. Serve the single RAM bond instead. For
+// legacy requests EDIV/RAND name the key, so they must match. For LESC
+// (ediv==0, rand==0) possession is the proof: the link layer fails the
+// session-key check for a peer that doesn't hold this LTK, so with
+// exactly one bond, accept-if-present is sound — deliberately NO peer-
+// address match, because macOS connects from a rotating RPA and resolving
+// it would need the bdb/IRK machinery this design doesn't carry.
+void user_on_encrypt_req_ind(uint8_t conidx, struct gapc_encrypt_req_ind const *param)
+{
+    const struct app_sec_bond_data_env_tag *b = &app_sec_env[conidx];
+    const uint8_t zeros[RAND_NB_LEN] = {0};
+    bool ok;
+
+    if (app_env[conidx].pairing_in_progress) {
+        // Phase-3 encryption of an in-flight pairing (legacy STK path);
+        // semantics copied from default_app_on_encrypt_req_ind.
+        ok = (b->valid_keys & LTK_PRESENT) && (param->ediv == 0)
+             && (memcmp(param->rand_nb.nb, zeros, RAND_NB_LEN) == 0);
+    } else if (!(b->valid_keys & LTK_PRESENT)) {
+        ok = false;                       // no bond: refuse, host re-pairs
+    } else if (param->ediv != 0) {
+        ok = (param->ediv == b->ltk.ediv) // legacy bond: request names key
+             && (memcmp(param->rand_nb.nb, b->ltk.randnb.nb, RAND_NB_LEN) == 0);
+    } else {
+        ok = true;                        // LESC bond: LL proves possession
+    }
+
+    if (ok)
+        app_easy_security_accept_encryption(conidx);
+    else
+        app_easy_security_reject_encryption(conidx);
+}
 #endif // (BLE_APP_SEC)
 
 void app_advertise_complete(const uint8_t status)

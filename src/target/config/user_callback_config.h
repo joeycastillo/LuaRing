@@ -110,7 +110,10 @@ static const struct app_callbacks user_app_callbacks = {
     .app_on_ltk_exch                    = default_app_on_ltk_exch,
     .app_on_pairing_succeeded           = user_on_pairing_succeeded,
     .app_on_encrypt_ind                 = user_on_encrypt_ind,
-    .app_on_encrypt_req_ind             = NULL,
+    // X1 fix: NULL here means the SDK never answers GAPC_ENCRYPT_REQ_IND
+    // (no CFM at all) -- bonded reconnects hang the host mid-setup (the
+    // zombie hold). user_on_encrypt_req_ind serves the RAM bond.
+    .app_on_encrypt_req_ind             = user_on_encrypt_req_ind,
     .app_on_security_req_ind            = NULL,
     .app_on_addr_solved_ind             = NULL,
     .app_on_addr_resolve_failed         = NULL,

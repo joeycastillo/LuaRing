@@ -220,6 +220,7 @@ void user_on_pairing_request(uint8_t conidx, struct gapc_bond_req_ind const *par
 void user_on_tk_exch(uint8_t conidx, struct gapc_bond_req_ind const *param);
 void user_on_pairing_succeeded(uint8_t conidx);
 void user_on_encrypt_ind(uint8_t conidx, uint8_t auth_lvl);
+void user_on_encrypt_req_ind(uint8_t conidx, struct gapc_encrypt_req_ind const *param);
 /**
  ****************************************************************************************
  * @brief Handles the messages that are not handled by the SDK internal mechanisms.
