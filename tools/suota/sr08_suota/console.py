@@ -126,7 +126,15 @@ class Console:
 
         hit = await find_device(query, timeout=timeout)
         client = BleakClient(hit.device if hit.device is not None else hit.address)
-        await client.connect()
+        try:
+            await client.connect()
+        except Exception as e:
+            # Bench X0: a gated ring refusing an unbonded host drops the
+            # link DURING connect (macOS attempts the pair mid-discovery;
+            # the closed window refuses it) — the raw error is a mute
+            # "disconnected". Same fix either way; say so.
+            raise ConsoleError(STALE_BOND_HINT.format(
+                who=hit.name or hit.address, err=e)) from e
         import time
         connected_at = time.monotonic()
         try:

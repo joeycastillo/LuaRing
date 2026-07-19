@@ -311,9 +311,14 @@ void user_app_on_init(void)
     // supervisor wedges. Cleared by 60 s of clean uptime (healthy_cb).
     sr08_ring_breaker_boot_strike();
     sr08_ring_safeboot_latch();   // A5: consume the SAFE mark before anything reads it
-    // A1: the gate is a boot decision, set before the GATT DB is built.
-    // Rung 2 (normal): every service requires an encrypted link — UNAUTH,
-    // Level 2, the macOS HID-attach floor; MITM is enforced at the pairing
+    default_app_on_init();
+    // A1: the gate is a boot decision, set AFTER default_app_on_init —
+    // whose prf_init_srv_perm() resets the whole permission array to
+    // ENABLE (app_default_handlers.c:164; found on the bench: setting the
+    // gates before it left the ring wide open). The GATT DB is built much
+    // later (post-set_dev_config), so this is still in time. Rung 2
+    // (normal): every service requires an encrypted link — UNAUTH, Level
+    // 2, the macOS HID-attach floor; MITM is enforced at the pairing
     // window (A2), not here. Rungs 0 (tripped) and 1 (SAFE): ENABLE — the
     // unencrypted recovery/service surface, today's proven flash path.
     {
@@ -324,7 +329,6 @@ void user_app_on_init(void)
         app_set_prf_srv_perm(TASK_ID_BASS,   p);
         app_set_prf_srv_perm(TASK_ID_HOGPD,  SRV_PERM_UNAUTH); // absent at rungs 0/1 (Task 6)
     }
-    default_app_on_init();
     arch_printf("Booted now\r\n");
 }
 
