@@ -1,0 +1,12 @@
+# The carousel commit repaints promptly: long-press on PAIr? opens the
+# window and the raised event repaints PAIr on the next pump (wait 1 =
+# one pump; the ring's main loop gets there in milliseconds). Before the
+# sup_pair_open wake, the commit painted rEAdY and napped up to 10 s
+# while the radio was already pairable — the display lied about the
+# state the offer had resolved into.
+touch 700
+assert_display 1F3F10181D
+touch 700
+wait 1
+assert_display 1F3F101800
+assert_icons 0 1

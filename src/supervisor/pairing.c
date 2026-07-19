@@ -32,6 +32,7 @@ void sup_pair_open(void)
     pw.closed_pending = false;
     pw.opened_at = sr08_now_ms();
     sr08_pair_window_set(true);
+    sapi_raise_event();            // wake the shell to paint PAIr now, not next nap
 }
 
 static void close_window(void)
