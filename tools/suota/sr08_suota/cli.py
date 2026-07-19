@@ -99,6 +99,9 @@ def _push_script(args, log) -> int:
 
 def cmd_push(args, log) -> int:
     if args.image.endswith((".lua", ".rbc")):
+        if getattr(args, "open", False):
+            log.error("--open flashes firmware; a script push never reboots (nothing to arm)")
+            return 1
         return _push_script(args, log)
     img = image.load(args.image, force=args.force)
     if args.force:
@@ -130,6 +133,18 @@ def cmd_push(args, log) -> int:
             answer = await asyncio.to_thread(input, "Proceed? [y/N] ")
             if answer.strip().lower() != "y":
                 log.info("aborted at confirmation prompt")
+                return None
+        if args.open:
+            from . import console as con
+            c = con.Console()
+            await c.open(args.device, timeout=args.timeout)
+            try:
+                reply = await c.verb("safe")
+            finally:
+                await c.close()
+            log.info("safe armed -> %s", reply)
+            if not reply.startswith("OK"):
+                log.error("could not arm SAFE; aborting before the flash")
                 return None
         return await transport.push(img.data, args, log, device=hit.device)
 
@@ -261,6 +276,9 @@ def main(argv=None) -> int:
     pp.add_argument("--timeout", type=float, default=30.0, help="per-status-wait timeout in seconds (default 30)")
     pp.add_argument("--force", action="store_true", help="flash despite image-validation failures (never skips confirmation)")
     pp.add_argument("--yes", action="store_true", help="skip the confirmation prompt (never skips validation)")
+    pp.add_argument("--open", action="store_true",
+                    help="arm SAFE before flashing: the boot after this flash comes up "
+                         "unencrypted, full surface, no HID (amendment A6)")
 
     vp = sub.add_parser("verb", help="send one device verb over the console service")
     vp.add_argument("line", help='the verb line, e.g. "display" or "text JOEY"')
