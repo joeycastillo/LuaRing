@@ -141,19 +141,32 @@ async def probe_channels(client, write_uuid, payload, response=False, timeout=8.
         await client.start_notify(ch.uuid, make_cb(ch.uuid))
     if log:
         log("subscribed: %s" % ", ".join(c.uuid[4:8] for c in notif_chars))
+    reads = []
     try:
         await client.write_gatt_char(write_uuid, payload, response=response)
         if log:
             log("wrote %s to %s (response=%s); waiting %.1fs..."
                 % (payload.hex(), write_uuid[4:8], response, timeout))
         await asyncio.sleep(timeout)
+        # write-then-read response pattern: read back the write char + all
+        # readable notify chars (the reply may be a value read, not a push —
+        # e.g. a notify char with no CCCD that macOS cannot subscribe to).
+        readable = {write_uuid} | {c.uuid for c in notif_chars}
+        for uuid in readable:
+            ch = client.services.get_characteristic(uuid)
+            if ch is not None and "read" in ch.properties:
+                try:
+                    reads.append((uuid, bytes(await client.read_gatt_char(uuid))))
+                except Exception as e:  # noqa: BLE001
+                    if log:
+                        log("read %s failed: %s" % (uuid[4:8], e))
     finally:
         for ch in notif_chars:
             try:
                 await client.stop_notify(ch.uuid)
             except Exception:  # noqa: BLE001
                 pass
-    return received
+    return {"notifications": received, "reads": reads}
 
 
 def _pick_chars(client, write_uuid=None, notify_uuid=None):

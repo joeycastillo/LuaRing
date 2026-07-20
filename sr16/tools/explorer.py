@@ -66,14 +66,17 @@ async def cmd_probe(args):
         if write_uuid is None:
             write_uuid, _ = explorer_ble._pick_chars(client)
         payload = bytes.fromhex(args.payload) if args.payload else b"PI"
-        got = await explorer_ble.probe_channels(
+        res = await explorer_ble.probe_channels(
             client, write_uuid, payload,
             response=args.write_response, timeout=args.reply_timeout, log=_log)
-        if not got:
-            print("no reply on ANY notify characteristic")
+        notifs, reads = res["notifications"], res["reads"]
+        for uuid, data in notifs:
+            print("NOTIFY on %s : %s  %r" % (uuid, data.hex(), data))
+        for uuid, data in reads:
+            print("READ   %s : %s  %r" % (uuid, data.hex(), data))
+        if not notifs and not reads:
+            print("nothing received or read back")
             return 1
-        for uuid, data in got:
-            print("reply on %s : %s  %r" % (uuid, data.hex(), data))
         return 0
     finally:
         await client.disconnect()
