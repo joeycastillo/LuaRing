@@ -22,6 +22,12 @@ blob: | $(BUILD)
 
 patch: blob
 	python3 tools/patch_image.py tests/fixtures/ring_2.5.5.bin $(BUILD)/explorer_blob.bin $(BUILD)/ring_2.5.5_explorer.bin
+	python3 tools/verify_patch.py tests/fixtures/ring_2.5.5.bin $(BUILD)/ring_2.5.5_explorer.bin
+
+# diagnostic build: explorer + display STEP->TEST (proves OTA delivery on-screen)
+patch-marker: blob
+	python3 tools/patch_image.py --mark tests/fixtures/ring_2.5.5.bin $(BUILD)/explorer_blob.bin $(BUILD)/ring_2.5.5_explorer_mark.bin
+	python3 tools/verify_patch.py --mark tests/fixtures/ring_2.5.5.bin $(BUILD)/ring_2.5.5_explorer_mark.bin
 
 clean:
 	rm -rf $(BUILD)

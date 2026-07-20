@@ -142,16 +142,16 @@ def _int(s):
 def main(argv=None):
     argv = argv if argv is not None else sys.argv[1:]
     p = argparse.ArgumentParser(description="PAR2860 explorer CLI")
-    p.add_argument("--reply-timeout", type=float, default=6.0)
-    p.add_argument("--scan-timeout", type=float, default=8.0,
-                   help="scan window when auto-selecting the ring (no target given)")
+    p.add_argument("--reply-timeout", type=float, default=30.0)
+    p.add_argument("--scan-timeout", type=float, default=60.0,
+                   help="scan window when auto-selecting the ring (advertises sparsely)")
     p.add_argument("--write-response", action="store_true",
                    help="use write-with-response (default: write-without-response)")
     p.add_argument("--write-uuid", help="override the A00A command (write) characteristic UUID")
     p.add_argument("--notify-uuid", help="override the A00A reply (notify) characteristic UUID")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("scan"); s.add_argument("--timeout", type=float, default=8.0)
+    s = sub.add_parser("scan"); s.add_argument("--timeout", type=float, default=60.0)
     s.add_argument("--all", action="store_true"); s.set_defaults(fn=cmd_scan)
 
     s = sub.add_parser("services"); s.add_argument("target", nargs="?")

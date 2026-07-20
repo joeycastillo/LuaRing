@@ -55,6 +55,26 @@ def test_verify_rejects_wrong_target():
     assert any("hook" in p.lower() for p in problems)
 
 
+def test_display_marker_applied_and_verifies():
+    from patch_image import marker_offsets, MARK_FROM, MARK_TO
+    offs = marker_offsets(STOCK)
+    assert offs and len(offs) % len(MARK_FROM) == 0     # some STEP occurrences
+    out = build_patched(STOCK, bytes(8), mark=True)
+    # every STEP became TEST
+    assert MARK_FROM not in out[:len(STOCK)]
+    assert out.count(MARK_TO) >= len(offs) // len(MARK_FROM)
+    # verify passes only when the marker offsets are allowed
+    assert verify(STOCK, out) != []                     # rejected without allowance
+    assert verify(STOCK, out, allow_offsets=frozenset(offs)) == []
+
+
+def test_no_marker_by_default():
+    from patch_image import MARK_FROM
+    out = build_patched(STOCK, bytes(8))
+    # STEP count unchanged when mark=False
+    assert out[:len(STOCK)].count(MARK_FROM) == STOCK.count(MARK_FROM)
+
+
 if __name__ == "__main__":
     import _run
     _run.run(globals())

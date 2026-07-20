@@ -7,15 +7,17 @@ from patch_image import HOOK_OFF, HOOK_VADDR, BLOB_VADDR
 SP_WORD = 0x20007D78
 
 
-def verify(stock: bytes, patched: bytes) -> list:
+def verify(stock: bytes, patched: bytes, allow_offsets=frozenset()) -> list:
     problems = []
+    allow = set(allow_offsets)
     if len(patched) <= len(stock):
         problems.append("patched image is not longer than stock (no appended blob)")
         return problems
-    # pre-append region: identical except the 4 hook bytes
+    # pre-append region: identical except the 4 hook bytes (and any explicitly
+    # allowed offsets, e.g. the STEP->TEST display marker)
     for i in range(len(stock)):
         if patched[i] != stock[i]:
-            if HOOK_OFF <= i < HOOK_OFF + 4:
+            if HOOK_OFF <= i < HOOK_OFF + 4 or i in allow:
                 continue
             problems.append("unexpected diff at 0x%X (stock 0x%02X, patched 0x%02X)"
                             % (i, stock[i], patched[i]))
@@ -34,12 +36,18 @@ def verify(stock: bytes, patched: bytes) -> list:
 
 
 def main(argv):
-    if len(argv) != 3:
-        print("usage: verify_patch.py <stock.bin> <patched.bin>")
+    args = [a for a in argv[1:] if not a.startswith("--")]
+    mark = "--mark" in argv
+    if len(args) != 2:
+        print("usage: verify_patch.py [--mark] <stock.bin> <patched.bin>")
         return 2
-    stock = open(argv[1], "rb").read()
-    patched = open(argv[2], "rb").read()
-    problems = verify(stock, patched)
+    stock = open(args[0], "rb").read()
+    patched = open(args[1], "rb").read()
+    allow = frozenset()
+    if mark:
+        from patch_image import marker_offsets
+        allow = frozenset(marker_offsets(stock))
+    problems = verify(stock, patched, allow_offsets=allow)
     if problems:
         for p in problems:
             print("FAIL:", p)

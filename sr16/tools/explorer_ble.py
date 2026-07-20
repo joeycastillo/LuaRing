@@ -19,7 +19,7 @@ from explorer_cli import frame_ping, frame_peek, contiguous_prefix, reassemble
 from par2860_frame import frame, unframe, FrameError
 
 A00A_SERVICE = "0000a00a-0000-1000-8000-00805f9b34fb"
-DEFAULT_REPLY_TIMEOUT = 6.0   # generous: the link has been observed slow
+DEFAULT_REPLY_TIMEOUT = 30.0   # the ring advertises sparsely and the link is slow
 
 
 class ExplorerError(Exception):
