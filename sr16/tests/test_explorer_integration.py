@@ -12,7 +12,7 @@ def _mem(addr, n):
     return bytes((addr + i) & 0xFF for i in range(n))
 
 
-CAT = b"\x05\x09\x10"   # category prefix the firmware prepends / CLI strips
+CAT = b"\x05\x02\x10"   # category prefix the firmware prepends / CLI strips
 
 
 def _ring_peek_frames(addr, rdlen, cap):

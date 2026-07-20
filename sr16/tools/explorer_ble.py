@@ -58,14 +58,14 @@ class ExplorerLink:
 
     def _on_notify(self, _handle, data):
         # Replies are transport-framed, and their DATA begins with the category
-        # prefix 05 09 10 (needed to pass the TX router) — strip it to recover
+        # prefix 05 02 10 (activity carrier the device prepends) — strip it to recover
         # our real content, then let the reassembly logic work on it. Drop
         # malformed frames and any real notification that isn't ours.
         try:
             payload = unframe(bytes(data))
         except FrameError:
             return
-        if payload[:3] == b"\x05\x09\x10":
+        if payload[:3] == b"\x05\x02\x10":
             self._frames.append(payload[3:])
 
     async def __aenter__(self):
