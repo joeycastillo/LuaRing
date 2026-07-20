@@ -93,13 +93,15 @@ async def cmd_probe(args):
 async def cmd_map(args):
     import explorer_ble
     from par2860_frame import unframe, FrameError
+    payload = bytes.fromhex(args.payload) if args.payload else b"PI"
     target = await _resolve_target(args)
     client = explorer_ble.BleakClient(target)
     await client.connect()
     try:
-        results = await explorer_ble.map_channels(
-            client, payload=b"PI", response=args.write_response,
+        res = await explorer_ble.map_channels(
+            client, payload=payload, response=args.write_response,
             per_write_wait=args.wait, log=_log)
+        results, dropped = res["results"], res["disconnected_by"]
         hit = False
         for write_uuid, events in results:
             print("write %s:" % write_uuid)
@@ -116,13 +118,20 @@ async def cmd_map(args):
                 except FrameError:
                     pass
                 print("    %-52s %s%s" % (src, data.hex(), sig))
+        if dropped:
+            print("\n*** %s dropped the link (device rebooted) — that is the COMMAND channel." % dropped)
+            return 0
         if hit:
             print("\nFOUND the command channel + reply channel above (marked).")
-        else:
-            print("\nno handler signature seen on any write char.")
-        return 0 if hit else 1
+            return 0
+        print("\nno handler signature and no reboot seen on any write char.")
+        return 1
     finally:
-        await client.disconnect()
+        try:
+            if client.is_connected:
+                await client.disconnect()
+        except Exception:
+            pass
 
 
 async def _with_link(args, fn):
@@ -200,6 +209,7 @@ def main(argv=None):
     s = sub.add_parser("map", help="sweep every writable char, find the one that reaches the handler")
     s.add_argument("target", nargs="?")
     s.add_argument("--wait", type=float, default=8.0, help="seconds to wait per write char")
+    s.add_argument("--payload", help="hex inner payload (default 5049='PI'; try 42='B' reboot)")
     s.set_defaults(fn=cmd_map)
 
     # target is optional for ping/peek/dump: omit it to auto-select the lone A00A ring

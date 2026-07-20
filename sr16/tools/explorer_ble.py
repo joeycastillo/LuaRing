@@ -198,6 +198,7 @@ async def map_channels(client, payload=b"PI", response=False, per_write_wait=8.0
     for c in notif:
         await client.start_notify(c.uuid, make_cb(c.uuid))
     results = []
+    disconnected_by = None
     try:
         for wc in writ:
             inbox.clear()
@@ -205,10 +206,19 @@ async def map_channels(client, payload=b"PI", response=False, per_write_wait=8.0
                 await client.write_gatt_char(wc.uuid, frame(payload), response=response)
             except Exception as e:  # noqa: BLE001
                 results.append((wc.uuid, [("<write failed: %s>" % e, b"", False)]))
+                # a write that fails because the device just rebooted is itself a signal
+                if not client.is_connected:
+                    disconnected_by = wc.uuid
+                    break
                 continue
             if log:
                 log("wrote to %s; waiting %.1fs..." % (wc.uuid[4:8], per_write_wait))
             await asyncio.sleep(per_write_wait)
+            # reboot signal: the ring dropped the link after this write
+            if not client.is_connected:
+                disconnected_by = wc.uuid
+                results.append((wc.uuid, [("<LINK DROPPED — device rebooted>", b"", False)]))
+                break
             events = [(u + "(notify)", d, True) for (u, d) in inbox]
             for rc in readable:
                 try:
@@ -219,12 +229,13 @@ async def map_channels(client, payload=b"PI", response=False, per_write_wait=8.0
                     pass
             results.append((wc.uuid, events))
     finally:
-        for c in notif:
-            try:
-                await client.stop_notify(c.uuid)
-            except Exception:  # noqa: BLE001
-                pass
-    return results
+        if client.is_connected:
+            for c in notif:
+                try:
+                    await client.stop_notify(c.uuid)
+                except Exception:  # noqa: BLE001
+                    pass
+    return {"results": results, "disconnected_by": disconnected_by}
 
 
 def _pick_chars(client, write_uuid=None, notify_uuid=None):
