@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""PAR2860 explorer CLI: scan, ping, peek, and dump memory over the A00A
+command channel. The pure logic is in explorer_cli.py / explorer_dump.py
+(unit-tested); the BLE I/O is in explorer_ble.py (bench-only).
+
+Examples:
+  python3 explorer.py scan
+  python3 explorer.py ping   <addr-or-name>
+  python3 explorer.py peek   <addr-or-name> 0x0 64
+  python3 explorer.py dump   <addr-or-name> 0x0 0x6000 rom.bin   # dump the ROM
+"""
+import argparse
+import asyncio
+import sys
+
+
+def _log(msg):
+    print(msg, file=sys.stderr)
+
+
+async def cmd_scan(args):
+    import explorer_ble
+    hits = await explorer_ble.scan(timeout=args.timeout, all_devices=args.all)
+    if not hits:
+        print("no devices found")
+        return 1
+    for device, name, rssi, is_ring in hits:
+        print("%-24s rssi=%-4s %s%s" % (device.address, rssi, name or "?",
+                                        "  [A00A ring]" if is_ring else ""))
+    return 0
+
+
+async def _with_link(args, fn):
+    import explorer_ble
+    client, link = await explorer_ble.connect(
+        args.target, write_response=args.write_response,
+        reply_timeout=args.reply_timeout, log=_log)
+    try:
+        async with link:
+            return await fn(link)
+    finally:
+        await client.disconnect()
+
+
+async def cmd_ping(args):
+    async def go(link):
+        r = await link.ping()
+        print("PONG  version=0x%02x" % r["version"])
+        return 0
+    return await _with_link(args, go)
+
+
+async def cmd_peek(args):
+    async def go(link):
+        data = await link.peek(args.addr, args.length)
+        if len(data) != args.length:
+            _log("warning: got %d/%d bytes" % (len(data), args.length))
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+        return 0 if len(data) == args.length else 2
+    return await _with_link(args, go)
+
+
+async def cmd_dump(args):
+    from explorer_dump import dump_range
+    async def go(link):
+        data = await dump_range(link.peek, args.addr, args.length,
+                                window=args.window, max_retries=args.retries, log=_log)
+        with open(args.outfile, "wb") as f:
+            f.write(data)
+        _log("wrote %d bytes to %s" % (len(data), args.outfile))
+        return 0
+    return await _with_link(args, go)
+
+
+def _int(s):
+    return int(s, 0)
+
+
+def main(argv=None):
+    argv = argv if argv is not None else sys.argv[1:]
+    p = argparse.ArgumentParser(description="PAR2860 explorer CLI")
+    p.add_argument("--reply-timeout", type=float, default=6.0)
+    p.add_argument("--write-response", action="store_true",
+                   help="use write-with-response (default: write-without-response)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("scan"); s.add_argument("--timeout", type=float, default=8.0)
+    s.add_argument("--all", action="store_true"); s.set_defaults(fn=cmd_scan)
+
+    s = sub.add_parser("ping"); s.add_argument("target"); s.set_defaults(fn=cmd_ping)
+
+    s = sub.add_parser("peek"); s.add_argument("target")
+    s.add_argument("addr", type=_int); s.add_argument("length", type=_int)
+    s.set_defaults(fn=cmd_peek)
+
+    s = sub.add_parser("dump"); s.add_argument("target")
+    s.add_argument("addr", type=_int); s.add_argument("length", type=_int)
+    s.add_argument("outfile")
+    s.add_argument("--window", type=_int, default=1024)
+    s.add_argument("--retries", type=int, default=3)
+    s.set_defaults(fn=cmd_dump)
+
+    args = p.parse_args(argv)
+    return asyncio.run(args.fn(args))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

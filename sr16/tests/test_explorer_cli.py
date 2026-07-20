@@ -1,6 +1,6 @@
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
-from explorer_cli import frame_ping, frame_peek, reassemble
+from explorer_cli import frame_ping, frame_peek, reassemble, contiguous_prefix
 
 
 def _df(addr, off, payload):
@@ -29,6 +29,18 @@ def test_reassemble_detects_gap():
         assert False
     except ValueError:
         pass
+
+
+def test_contiguous_prefix_stops_at_gap():
+    frames = [_df(0x1000, 0, b"\xaa\xbb"), _df(0x1000, 3, b"\xdd")]  # gap at off=2
+    addr, data = contiguous_prefix(frames)
+    assert addr == 0x1000 and data == b"\xaa\xbb"
+
+
+def test_contiguous_prefix_ignores_echo():
+    frames = [frame_peek(0x1000, 4), _df(0x1000, 0, b"\x01\x02\x03\x04")]
+    addr, data = contiguous_prefix(frames)
+    assert addr == 0x1000 and data == b"\x01\x02\x03\x04"
 
 
 if __name__ == "__main__":
