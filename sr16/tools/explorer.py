@@ -67,7 +67,7 @@ async def cmd_probe(args):
             write_uuid, _ = explorer_ble._pick_chars(client)
         payload = bytes.fromhex(args.payload) if args.payload else b"PI"
         res = await explorer_ble.probe_channels(
-            client, write_uuid, payload,
+            client, write_uuid, payload, raw=args.raw,
             response=args.write_response, timeout=args.reply_timeout, log=_log)
         from par2860_frame import unframe, FrameError
         def show(kind, uuid, data):
@@ -204,6 +204,7 @@ def main(argv=None):
     s = sub.add_parser("probe", help="write a payload and report which notify char replies")
     s.add_argument("target", nargs="?")
     s.add_argument("--payload", help="hex bytes to write (default: 5049 = 'PI' ping)")
+    s.add_argument("--raw", action="store_true", help="write UNFRAMED (raw bytes, no 0xAB envelope)")
     s.set_defaults(fn=cmd_probe)
 
     s = sub.add_parser("map", help="sweep every writable char, find the one that reaches the handler")

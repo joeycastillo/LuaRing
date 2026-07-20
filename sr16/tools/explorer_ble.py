@@ -136,7 +136,7 @@ def _has_cccd(ch):
     return any(d.uuid.lower() == CCCD_UUID for d in ch.descriptors)
 
 
-async def probe_channels(client, write_uuid, payload, response=False, timeout=8.0, log=None):
+async def probe_channels(client, write_uuid, payload, response=False, timeout=8.0, raw=False, log=None):
     """Diagnostic: subscribe to EVERY notify+CCCD characteristic, write `payload`
     to `write_uuid`, and return a list of (source_char_uuid, data) for whatever
     arrives. Resolves 'which characteristic do replies come back on' when the
@@ -156,11 +156,12 @@ async def probe_channels(client, write_uuid, payload, response=False, timeout=8.
         log("subscribed: %s" % ", ".join(c.uuid[4:8] for c in notif_chars))
     reads = []
     try:
-        framed = frame(payload)
-        await client.write_gatt_char(write_uuid, framed, response=response)
+        wire = payload if raw else frame(payload)
+        await client.write_gatt_char(write_uuid, wire, response=response)
         if log:
-            log("wrote %s (framed %s) to %s (response=%s); waiting %.1fs..."
-                % (payload.hex(), framed.hex(), write_uuid[4:8], response, timeout))
+            log("wrote %s (%s %s) to %s (response=%s); waiting %.1fs..."
+                % (payload.hex(), "raw" if raw else "framed", wire.hex(),
+                   write_uuid[4:8], response, timeout))
         await asyncio.sleep(timeout)
         # write-then-read response pattern: read back the write char + all
         # readable notify chars (the reply may be a value read, not a push —
