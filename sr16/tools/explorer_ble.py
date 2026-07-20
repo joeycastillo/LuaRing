@@ -178,6 +178,55 @@ async def probe_channels(client, write_uuid, payload, response=False, timeout=8.
     return {"notifications": received, "reads": reads}
 
 
+async def map_channels(client, payload=b"PI", response=False, per_write_wait=8.0, log=None):
+    """Sweep every writable characteristic: write `payload` (framed) to it, then
+    watch all CCCD-notify chars and read back all readable chars. Returns a list
+    of (write_uuid, events) where events is [(source, data, is_notify)]. The
+    caller flags any event whose unframed inner payload matches our handler's
+    signature — that identifies the command char AND the reply char at once."""
+    chars = [ch for svc in client.services for ch in svc.characteristics]
+    writ = [c for c in chars if {"write", "write-without-response"} & set(c.properties)]
+    notif = [c for c in chars if ({"notify", "indicate"} & set(c.properties)) and _has_cccd(c)]
+    readable = [c for c in chars if "read" in c.properties]
+    inbox = []
+
+    def make_cb(u):
+        def cb(_h, d):
+            inbox.append((u, bytes(d)))
+        return cb
+
+    for c in notif:
+        await client.start_notify(c.uuid, make_cb(c.uuid))
+    results = []
+    try:
+        for wc in writ:
+            inbox.clear()
+            try:
+                await client.write_gatt_char(wc.uuid, frame(payload), response=response)
+            except Exception as e:  # noqa: BLE001
+                results.append((wc.uuid, [("<write failed: %s>" % e, b"", False)]))
+                continue
+            if log:
+                log("wrote to %s; waiting %.1fs..." % (wc.uuid[4:8], per_write_wait))
+            await asyncio.sleep(per_write_wait)
+            events = [(u + "(notify)", d, True) for (u, d) in inbox]
+            for rc in readable:
+                try:
+                    v = bytes(await client.read_gatt_char(rc.uuid))
+                    if any(v):
+                        events.append((rc.uuid + "(read)", v, False))
+                except Exception:  # noqa: BLE001
+                    pass
+            results.append((wc.uuid, events))
+    finally:
+        for c in notif:
+            try:
+                await client.stop_notify(c.uuid)
+            except Exception:  # noqa: BLE001
+                pass
+    return results
+
+
 def _pick_chars(client, write_uuid=None, notify_uuid=None):
     """Return (write_uuid, notify_uuid) for the command channel.
 

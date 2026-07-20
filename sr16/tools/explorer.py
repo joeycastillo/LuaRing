@@ -90,6 +90,41 @@ async def cmd_probe(args):
         await client.disconnect()
 
 
+async def cmd_map(args):
+    import explorer_ble
+    from par2860_frame import unframe, FrameError
+    target = await _resolve_target(args)
+    client = explorer_ble.BleakClient(target)
+    await client.connect()
+    try:
+        results = await explorer_ble.map_channels(
+            client, payload=b"PI", response=args.write_response,
+            per_write_wait=args.wait, log=_log)
+        hit = False
+        for write_uuid, events in results:
+            print("write %s:" % write_uuid)
+            if not events:
+                print("    (nothing)")
+            for src, data, _is_n in events:
+                sig = ""
+                try:
+                    inner = unframe(data)
+                    sig = "  inner=%r" % inner
+                    if inner[:2] == b"PI":
+                        sig += "  <<< OUR HANDLER (PING reply)"
+                        hit = True
+                except FrameError:
+                    pass
+                print("    %-52s %s%s" % (src, data.hex(), sig))
+        if hit:
+            print("\nFOUND the command channel + reply channel above (marked).")
+        else:
+            print("\nno handler signature seen on any write char.")
+        return 0 if hit else 1
+    finally:
+        await client.disconnect()
+
+
 async def _with_link(args, fn):
     import explorer_ble
     target = await _resolve_target(args)
@@ -161,6 +196,11 @@ def main(argv=None):
     s.add_argument("target", nargs="?")
     s.add_argument("--payload", help="hex bytes to write (default: 5049 = 'PI' ping)")
     s.set_defaults(fn=cmd_probe)
+
+    s = sub.add_parser("map", help="sweep every writable char, find the one that reaches the handler")
+    s.add_argument("target", nargs="?")
+    s.add_argument("--wait", type=float, default=8.0, help="seconds to wait per write char")
+    s.set_defaults(fn=cmd_map)
 
     # target is optional for ping/peek/dump: omit it to auto-select the lone A00A ring
     s = sub.add_parser("ping"); s.add_argument("target", nargs="?"); s.set_defaults(fn=cmd_ping)
