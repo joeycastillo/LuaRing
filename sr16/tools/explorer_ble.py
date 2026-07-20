@@ -19,6 +19,10 @@ from explorer_cli import frame_ping, frame_peek, contiguous_prefix, reassemble
 from par2860_frame import frame, unframe, FrameError
 
 A00A_SERVICE = "0000a00a-0000-1000-8000-00805f9b34fb"
+# Confirmed command channel (bench 2026-07-20): the undocumented ASCII handler
+# (FUN_1000D21C) takes RAW writes on B002 and replies 0xAB-FRAMED on B003.
+CMD_WRITE_UUID  = "0000b002-0000-1000-8000-00805f9b34fb"
+CMD_NOTIFY_UUID = "0000b003-0000-1000-8000-00805f9b34fb"
 DEFAULT_REPLY_TIMEOUT = 30.0   # the ring advertises sparsely and the link is slow
 
 
@@ -71,9 +75,10 @@ class ExplorerLink:
             pass
 
     async def _write(self, inner):
-        # wrap the inner command in the transport envelope the ring's RX parser
-        # requires ([0xAB][01][len BE][crc BE][inner]); raw writes are dropped.
-        await self._client.write_gatt_char(self._write_uuid, frame(inner),
+        # RX side of the ASCII channel is RAW (bench-confirmed): FUN_1000D21C
+        # dispatches on the raw first byte, no envelope. (Replies come back
+        # 0xAB-framed and are unwrapped in _on_notify.)
+        await self._client.write_gatt_char(self._write_uuid, inner,
                                             response=self._write_response)
 
     async def ping(self, timeout=None):
@@ -242,22 +247,19 @@ async def map_channels(client, payload=b"PI", response=False, per_write_wait=8.0
 def _pick_chars(client, write_uuid=None, notify_uuid=None):
     """Return (write_uuid, notify_uuid) for the command channel.
 
-    The stock control channel (handler FUN_1000D21C, notify via APP_BLE_NOTIFY)
-    is a single characteristic that is BOTH writable AND notify-with-CCCD — on
-    this ring that is FF01 (service FF00), the vendor command char. So prefer a
-    combined write+notify+CCCD characteristic and use it for both directions.
-    A notify char must carry a CCCD (its absence is the CBATT Code 10 we hit).
-    Explicit overrides win. Searches all services, not just A00A (which is only
-    the advertised scan-filter service)."""
+    Bench-confirmed (2026-07-20): the undocumented ASCII handler FUN_1000D21C
+    takes RAW writes on B002 and replies 0xAB-framed on B003 (both in service
+    A00A). Default to those; explicit overrides win; fall back to a generic
+    scan only if the ring doesn't expose them."""
     chars = [ch for svc in client.services for ch in svc.characteristics]
+    by_uuid = {ch.uuid.lower(): ch for ch in chars}
     writable = {"write", "write-without-response"}
     subscribable = {"notify", "indicate"}
 
-    if write_uuid is None and notify_uuid is None:
-        for ch in chars:
-            props = set(ch.properties)
-            if (writable & props) and (subscribable & props) and _has_cccd(ch):
-                return ch.uuid, ch.uuid   # combined command characteristic (FF01)
+    if write_uuid is None and CMD_WRITE_UUID in by_uuid:
+        write_uuid = CMD_WRITE_UUID
+    if notify_uuid is None and CMD_NOTIFY_UUID in by_uuid:
+        notify_uuid = CMD_NOTIFY_UUID
 
     if write_uuid is None:
         for ch in chars:
