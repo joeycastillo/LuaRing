@@ -5,12 +5,16 @@
 
 #define EXPLORER_VERSION 0x01u
 
-/* Our command prefix. The ring's ASCII channel (FUN_1000D21C) only routes a
- * WHITELIST of first bytes to the handler; 'P' is not on it, but 0x99 is (a
- * stock canned-read). We ride 0x99: the stock branch bails on len!=1, so any
- * 0x99+subop (len>=2) suppresses the canned reply and leaves us the field.
- * Sub-op in payload[1]: 'I' ping, 'K' peek. (Bench-confirmed 2026-07-20.) */
-#define EXP_CMD 0x99u
+/* The ASCII channel (FUN_1000D21C) is reached only for a WHITELIST of first
+ * bytes, and (bench 2026-07-20) it appears to accept *recognized* commands only
+ * — a bare 0x99 reaches us, 0x99+extra does not. So we split:
+ *   PING = a bare 0x99 (a proven-routed single-byte command). Diagnostic: if
+ *          our reply shows up next to the stock canned reply, hook+emit work.
+ *   PEEK = 0x88 + 'K' + addr(4) + rdlen(2). 0x88 is the one whitelisted byte
+ *          that is a genuine multi-byte prefix (the category dispatcher), so it
+ *          is the most likely to carry our args. */
+#define EXP_PING_CMD 0x99u
+#define EXP_PEEK_CMD 0x88u
 
 typedef struct {
     uint8_t  (*read8)(uint32_t addr);

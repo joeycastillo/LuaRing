@@ -18,12 +18,12 @@ def _df(addr, off, payload):
 
 
 def test_frame_ping():
-    assert frame_ping() == b"\x99I"
+    assert frame_ping() == b"\x99"
 
 
 def test_frame_peek():
     f = frame_peek(0x20000000, 8)
-    assert f == b"\x99K" + (0x20000000).to_bytes(4, "little") + (8).to_bytes(2, "little")
+    assert f == b"\x88K" + (0x20000000).to_bytes(4, "little") + (8).to_bytes(2, "little")
 
 
 def test_reassemble_multiframe():

@@ -4,17 +4,18 @@ RX-route + MTU verify-items resolved on the bench. Wire format matches
 sr16/explorer/explorer_handler.c."""
 
 
-# Our command prefix: 0x99 (a whitelisted stock byte that reaches FUN_1000D21C;
-# 'P' does not). Sub-op 'I'=ping, 'K'=peek. Replies still carry inner 'PI'/'PK'.
-EXP_CMD = 0x99
+# PING = a bare 0x99 (proven-routed single-byte command); PEEK = 0x88 'K' + args
+# (0x88 is the multi-byte category prefix). Replies still carry inner 'PI'/'PK'.
+EXP_PING_CMD = 0x99
+EXP_PEEK_CMD = 0x88
 
 
 def frame_ping() -> bytes:
-    return bytes([EXP_CMD]) + b"I"
+    return bytes([EXP_PING_CMD])
 
 
 def frame_peek(addr: int, rdlen: int) -> bytes:
-    return (bytes([EXP_CMD]) + b"K"
+    return (bytes([EXP_PEEK_CMD]) + b"K"
             + (addr & 0xFFFFFFFF).to_bytes(4, "little") + (rdlen & 0xFFFF).to_bytes(2, "little"))
 
 

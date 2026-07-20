@@ -27,17 +27,19 @@ void explorer_handle(const explorer_ctx *ctx, const uint8_t *payload, uint32_t l
      *    TX-state side effects for the stock command paths we sit in front of. */
     ctx->notify(payload, len);
 
-    /* 2) our namespace: first byte EXP_CMD (0x99, whitelisted), sub-op in [1] */
-    if (len < 2u || payload[0] != EXP_CMD) return;
+    if (len == 0u) return;
 
-    if (payload[1] == 'I' && len == 2u) {              /* PING */
+    /* PING: a bare 0x99 (routed single-byte command). Emits our reply next to
+     * the stock canned reply — proves the hook landed and the emit path works. */
+    if (payload[0] == EXP_PING_CMD && len == 1u) {
         uint8_t r[3];
         r[0] = 'P'; r[1] = 'I'; r[2] = EXPLORER_VERSION;
         emit(ctx, r, 3u);
         return;
     }
 
-    if (payload[1] == 'K' && len == 8u) {              /* PEEK */
+    /* PEEK: 0x88 'K' addr(4 LE) rdlen(2 LE) */
+    if (payload[0] == EXP_PEEK_CMD && len == 8u && payload[1] == 'K') {
         uint32_t addr  = (uint32_t)payload[2] | ((uint32_t)payload[3] << 8)
                        | ((uint32_t)payload[4] << 16) | ((uint32_t)payload[5] << 24);
         uint32_t rdlen = (uint32_t)payload[6] | ((uint32_t)payload[7] << 8);
