@@ -16,6 +16,7 @@ import asyncio
 from bleak import BleakClient, BleakScanner
 
 from explorer_cli import frame_ping, frame_peek, contiguous_prefix, reassemble
+from par2860_frame import frame, unframe, FrameError
 
 A00A_SERVICE = "0000a00a-0000-1000-8000-00805f9b34fb"
 DEFAULT_REPLY_TIMEOUT = 6.0   # generous: the link has been observed slow
@@ -52,7 +53,12 @@ class ExplorerLink:
         self._frames = []
 
     def _on_notify(self, _handle, data):
-        self._frames.append(bytes(data))
+        # every reply is transport-framed; store the validated inner payload so
+        # the reassembly logic works on inner bytes. Drop malformed frames.
+        try:
+            self._frames.append(unframe(bytes(data)))
+        except FrameError:
+            pass
 
     async def __aenter__(self):
         await self._client.start_notify(self._notify_uuid, self._on_notify)
@@ -64,8 +70,10 @@ class ExplorerLink:
         except Exception:  # noqa: BLE001 — teardown best-effort
             pass
 
-    async def _write(self, payload):
-        await self._client.write_gatt_char(self._write_uuid, payload,
+    async def _write(self, inner):
+        # wrap the inner command in the transport envelope the ring's RX parser
+        # requires ([0xAB][01][len BE][crc BE][inner]); raw writes are dropped.
+        await self._client.write_gatt_char(self._write_uuid, frame(inner),
                                             response=self._write_response)
 
     async def ping(self, timeout=None):
@@ -143,10 +151,11 @@ async def probe_channels(client, write_uuid, payload, response=False, timeout=8.
         log("subscribed: %s" % ", ".join(c.uuid[4:8] for c in notif_chars))
     reads = []
     try:
-        await client.write_gatt_char(write_uuid, payload, response=response)
+        framed = frame(payload)
+        await client.write_gatt_char(write_uuid, framed, response=response)
         if log:
-            log("wrote %s to %s (response=%s); waiting %.1fs..."
-                % (payload.hex(), write_uuid[4:8], response, timeout))
+            log("wrote %s (framed %s) to %s (response=%s); waiting %.1fs..."
+                % (payload.hex(), framed.hex(), write_uuid[4:8], response, timeout))
         await asyncio.sleep(timeout)
         # write-then-read response pattern: read back the write char + all
         # readable notify chars (the reply may be a value read, not a push —

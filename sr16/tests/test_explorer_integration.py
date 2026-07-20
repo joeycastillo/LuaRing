@@ -1,0 +1,65 @@
+"""End-to-end CLI data path (no radio): a simulated ring frames its PEEK
+replies exactly as the firmware does; the client unframes + reassembles +
+windows. Ties par2860_frame + explorer_cli + explorer_dump together."""
+import sys, os, asyncio
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+import par2860_frame as pf
+from explorer_cli import frame_ping, frame_peek, reassemble
+from explorer_dump import dump_range
+
+
+def _mem(addr, n):
+    return bytes((addr + i) & 0xFF for i in range(n))
+
+
+def _ring_peek_frames(addr, rdlen, cap):
+    """The framed notifications the firmware emits for one PEEK window:
+    inner = 'PK' addr(4 LE) off(2 LE) n(1) data, each wrapped in the envelope."""
+    frames, off = [], 0
+    while off < rdlen:
+        n = min(cap, rdlen - off)
+        inner = (b"PK" + addr.to_bytes(4, "little") + off.to_bytes(2, "little")
+                 + bytes([n]) + _mem(addr + off, n))
+        frames.append(pf.frame(inner))
+        off += n
+    return frames
+
+
+def _client_peek(cap):
+    async def peek(addr, n):
+        wire = _ring_peek_frames(addr, n, cap)      # what the ring sends
+        inners = [pf.unframe(f) for f in wire]      # what _on_notify stores
+        _, data = reassemble(inners)
+        return data
+    return peek
+
+
+def test_write_is_wrapped_and_recoverable():
+    inner = frame_peek(0x10000000, 64)
+    wire = pf.frame(inner)
+    assert wire[0] == 0xAB
+    assert pf.unframe(wire) == inner
+
+
+def test_ping_reply_roundtrip():
+    # firmware wraps {'P','I',ver}; client unframes back to it
+    reply = pf.frame(b"PI\x01")
+    inner = pf.unframe(reply)
+    assert inner[:2] == b"PI" and inner[2] == 0x01
+
+
+def test_full_dump_path_small_frames():
+    peek = _client_peek(cap=5)          # mimics max_notify=20 -> 5 data bytes/frame
+    data = asyncio.run(dump_range(peek, 0x10000000, 100, window=32))
+    assert data == _mem(0x10000000, 100)
+
+
+def test_full_dump_path_rom_sized():
+    peek = _client_peek(cap=229)        # mimics a larger negotiated MTU
+    data = asyncio.run(dump_range(peek, 0x0, 0x6000, window=1024))
+    assert data == _mem(0x0, 0x6000)
+
+
+if __name__ == "__main__":
+    import _run
+    _run.run(globals())

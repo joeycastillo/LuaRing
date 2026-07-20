@@ -6,10 +6,18 @@
 #define EXPLORER_VERSION 0x01u
 
 typedef struct {
-    uint8_t (*read8)(uint32_t addr);
-    void    (*notify)(const void *buf, uint32_t len);
+    uint8_t  (*read8)(uint32_t addr);
+    void     (*notify)(const void *buf, uint32_t len);   /* APP_BLE_NOTIFY: needs a framed buf */
+    uint16_t (*crc16)(const void *buf, uint32_t len);     /* CRC-16/ARC (FUN_1001484C on target) */
     uint32_t max_notify;
 } explorer_ctx;
+
+/* Transport envelope our replies must wear (else APP_BLE_NOTIFY drops them):
+ *   [0xAB][0x01][payloadLen:u16 BE][crc16:u16 BE][payload...]
+ * See par2860_frame.py / GHIDRA_NOTES for the derivation. */
+#define EXP_FRAME_MAGIC 0xABu
+#define EXP_FRAME_FLAGS 0x01u
+#define EXP_FRAME_HDR   6u
 
 /* Handle one control-channel payload. Reproduces the stock echo, then
  * dispatches our 'P'-namespaced sub-commands. Total: never writes memory,

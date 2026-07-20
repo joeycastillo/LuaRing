@@ -69,11 +69,19 @@ async def cmd_probe(args):
         res = await explorer_ble.probe_channels(
             client, write_uuid, payload,
             response=args.write_response, timeout=args.reply_timeout, log=_log)
+        from par2860_frame import unframe, FrameError
+        def show(kind, uuid, data):
+            extra = ""
+            try:
+                extra = "  inner=%r" % unframe(data)
+            except FrameError:
+                pass
+            print("%-6s %s : %s%s" % (kind, uuid, data.hex(), extra))
         notifs, reads = res["notifications"], res["reads"]
         for uuid, data in notifs:
-            print("NOTIFY on %s : %s  %r" % (uuid, data.hex(), data))
+            show("NOTIFY", uuid, data)
         for uuid, data in reads:
-            print("READ   %s : %s  %r" % (uuid, data.hex(), data))
+            show("READ", uuid, data)
         if not notifs and not reads:
             print("nothing received or read back")
             return 1

@@ -86,11 +86,14 @@ static inline uint32_t p2860_rtc_read_packed(void) {
  *  BLE transmit — the supervisor's exfil path                          *
  * ===================================================================== */
 
-/* [C] Notify/send `len` bytes from `buf` over BLE. app FUN_10013cf8 (APP_BLE_NOTIFY).
- *     This is the RIGHT entry point: it performs required TX-state setup before handing
- *     off to the lower FUN_10013c84 primitive. Do NOT call APP_BLE_SEND directly — it is
- *     [C] but bypasses that setup (and its 5th "context" arg is not pinned), so it is
- *     intentionally NOT wrapped here. Use this. */
+/* [C] Notify/send a TRANSPORT-FRAMED packet over BLE. app FUN_10013cf8 (APP_BLE_NOTIFY).
+ *     CORRECTION (2026-07-20, bench): `buf` is NOT raw bytes — FUN_10013c84 rejects any
+ *     buffer whose first byte != 0xAB and silently sends nothing. The required envelope is
+ *       [0xAB][0x01][payloadLen:u16 BE][crc16:u16 BE][payload...]
+ *     crc16 = CRC-16/ARC over the payload (compute via FUN_1001484C @0x1001484C, or the
+ *     verified par2860_frame.py). Our first flash used raw buffers here and was mute; the
+ *     explorer firmware now frames replies (sr16/explorer/explorer_handler.c). The RX side
+ *     uses the same envelope and passes the inner payload to the handler. */
 static inline void p2860_ble_notify(const void *buf, uint32_t len) {
     P2860_FP(APP_BLE_NOTIFY, void, const void *, uint32_t)(buf, len);
 }
