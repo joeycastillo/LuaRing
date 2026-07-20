@@ -12,23 +12,31 @@ def _mem(addr, n):
     return bytes((addr + i) & 0xFF for i in range(n))
 
 
+CAT = b"\x05\x09\x10"   # category prefix the firmware prepends / CLI strips
+
+
 def _ring_peek_frames(addr, rdlen, cap):
-    """The framed notifications the firmware emits for one PEEK window:
-    inner = 'PK' addr(4 LE) off(2 LE) n(1) data, each wrapped in the envelope."""
+    """The framed notifications the firmware emits for one PEEK window: DATA =
+    [05 09 10] + 'PK' addr(4 LE) off(2 LE) n(1) data, each in the envelope."""
     frames, off = [], 0
     while off < rdlen:
         n = min(cap, rdlen - off)
-        inner = (b"PK" + addr.to_bytes(4, "little") + off.to_bytes(2, "little")
-                 + bytes([n]) + _mem(addr + off, n))
-        frames.append(pf.frame(inner))
+        content = (b"PK" + addr.to_bytes(4, "little") + off.to_bytes(2, "little")
+                   + bytes([n]) + _mem(addr + off, n))
+        frames.append(pf.frame(CAT + content))
         off += n
     return frames
 
 
 def _client_peek(cap):
     async def peek(addr, n):
-        wire = _ring_peek_frames(addr, n, cap)      # what the ring sends
-        inners = [pf.unframe(f) for f in wire]      # what _on_notify stores
+        wire = _ring_peek_frames(addr, n, cap)          # what the ring sends
+        # what _on_notify does: unframe, verify+strip the category prefix
+        inners = []
+        for f in wire:
+            data = pf.unframe(f)
+            assert data[:3] == CAT
+            inners.append(data[3:])
         _, data = reassemble(inners)
         return data
     return peek
@@ -41,10 +49,12 @@ def test_request_is_raw():
 
 
 def test_ping_reply_roundtrip():
-    # firmware wraps {'P','I',ver}; client unframes back to it
-    reply = pf.frame(b"PI\x01")
-    inner = pf.unframe(reply)
-    assert inner[:2] == b"PI" and inner[2] == 0x01
+    # firmware DATA = [05 09 10] + {'P','I',ver}; client strips prefix
+    reply = pf.frame(CAT + b"PI\x01")
+    data = pf.unframe(reply)
+    assert data[:3] == CAT
+    content = data[3:]
+    assert content[:2] == b"PI" and content[2] == 0x01
 
 
 def test_full_dump_path_small_frames():

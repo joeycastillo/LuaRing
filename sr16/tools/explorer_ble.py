@@ -57,12 +57,16 @@ class ExplorerLink:
         self._frames = []
 
     def _on_notify(self, _handle, data):
-        # every reply is transport-framed; store the validated inner payload so
-        # the reassembly logic works on inner bytes. Drop malformed frames.
+        # Replies are transport-framed, and their DATA begins with the category
+        # prefix 05 09 10 (needed to pass the TX router) — strip it to recover
+        # our real content, then let the reassembly logic work on it. Drop
+        # malformed frames and any real notification that isn't ours.
         try:
-            self._frames.append(unframe(bytes(data)))
+            payload = unframe(bytes(data))
         except FrameError:
-            pass
+            return
+        if payload[:3] == b"\x05\x09\x10":
+            self._frames.append(payload[3:])
 
     async def __aenter__(self):
         await self._client.start_notify(self._notify_uuid, self._on_notify)

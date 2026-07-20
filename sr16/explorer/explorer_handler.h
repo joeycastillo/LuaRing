@@ -24,11 +24,18 @@ typedef struct {
 } explorer_ctx;
 
 /* Transport envelope our replies must wear (else APP_BLE_NOTIFY drops them):
- *   [0xAB][0x01][payloadLen:u16 BE][crc16:u16 BE][payload...]
- * See par2860_frame.py / GHIDRA_NOTES for the derivation. */
+ *   [0xAB][0x01][dataLen:u16 BE][crc16:u16 BE][DATA...]
+ * AND the DATA must begin with a KNOWN (category,id) 16-bit command — the TX
+ * router (FUN_10012528) binary-searches (DATA[0]<<8)|DATA[1] and silently drops
+ * unknown commands. 0x0509 (SpO2-history) is known and forwards DATA verbatim,
+ * so we ride it: DATA = [0x05,0x09,0x10] + our real payload. The CLI strips the
+ * 3-byte prefix. (Bench-confirmed 2026-07-20 — this was why every reply vanished.) */
 #define EXP_FRAME_MAGIC 0xABu
 #define EXP_FRAME_FLAGS 0x01u
 #define EXP_FRAME_HDR   6u
+#define EXP_CAT0 0x05u   /* category: SpO2 history (a known, verbatim-forwarding cmd) */
+#define EXP_CAT1 0x09u   /* id */
+#define EXP_CAT2 0x10u   /* keyFlag */
 
 /* Handle one control-channel payload. Reproduces the stock echo, then
  * dispatches our 'P'-namespaced sub-commands. Total: never writes memory,

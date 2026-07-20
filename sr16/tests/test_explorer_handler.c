@@ -39,17 +39,19 @@ static void fill_mem(uint32_t base) {
 }
 static void put32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
 
-/* validate a captured transport frame and return its inner payload length; also
- * sets *inner to point at the inner bytes within cap[f]. */
+/* validate a captured transport frame, verify the mandatory 05 09 10 category
+ * prefix, and return our CONTENT (past the prefix) length; *inner -> content. */
 static uint32_t unframe(int f, const uint8_t **inner) {
     assert(caplen[f] >= EXP_FRAME_HDR);
     assert(cap[f][0] == EXP_FRAME_MAGIC && cap[f][1] == EXP_FRAME_FLAGS);
-    uint32_t n = (cap[f][2] << 8) | cap[f][3];
+    uint32_t n = (cap[f][2] << 8) | cap[f][3];              /* DATA length */
     assert(caplen[f] == EXP_FRAME_HDR + n);
     uint16_t want = (cap[f][4] << 8) | cap[f][5];
-    assert(t_crc16(cap[f] + EXP_FRAME_HDR, n) == want);
-    *inner = cap[f] + EXP_FRAME_HDR;
-    return n;
+    assert(t_crc16(cap[f] + EXP_FRAME_HDR, n) == want);     /* crc over DATA */
+    const uint8_t *data = cap[f] + EXP_FRAME_HDR;
+    assert(n >= 3 && data[0] == EXP_CAT0 && data[1] == EXP_CAT1 && data[2] == EXP_CAT2);
+    *inner = data + 3;                                       /* skip category prefix */
+    return n - 3;                                            /* content length */
 }
 
 static void test_ping(void) {
@@ -94,7 +96,7 @@ static void test_peek_single_frame(void) {
 static void test_peek_chunks_and_reassembles(void) {
     reset();
     fill_mem(0x20000000);
-    explorer_ctx c = CTX(20); /* cap = 20-6-9 = 5 data bytes/frame */
+    explorer_ctx c = CTX(23); /* cap = 23-6-3-9 = 5 data bytes/frame */
     uint8_t p[8];
     p[0] = EXP_PEEK_CMD; p[1] = 'K'; put32(p + 2, 0x20000000); p[6] = 12; p[7] = 0;
     explorer_handle(&c, p, 8);
