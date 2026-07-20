@@ -34,11 +34,10 @@ def _client_peek(cap):
     return peek
 
 
-def test_write_is_wrapped_and_recoverable():
-    inner = frame_peek(0x10000000, 64)
-    wire = pf.frame(inner)
-    assert wire[0] == 0xAB
-    assert pf.unframe(wire) == inner
+def test_request_is_raw_0x99():
+    # requests are written RAW (the ring's ASCII RX is unframed); prefix 0x99
+    assert frame_ping() == b"\x99I"
+    assert frame_peek(0x10000000, 64)[:2] == b"\x99K"
 
 
 def test_ping_reply_roundtrip():

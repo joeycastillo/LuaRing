@@ -5,6 +5,13 @@
 
 #define EXPLORER_VERSION 0x01u
 
+/* Our command prefix. The ring's ASCII channel (FUN_1000D21C) only routes a
+ * WHITELIST of first bytes to the handler; 'P' is not on it, but 0x99 is (a
+ * stock canned-read). We ride 0x99: the stock branch bails on len!=1, so any
+ * 0x99+subop (len>=2) suppresses the canned reply and leaves us the field.
+ * Sub-op in payload[1]: 'I' ping, 'K' peek. (Bench-confirmed 2026-07-20.) */
+#define EXP_CMD 0x99u
+
 typedef struct {
     uint8_t  (*read8)(uint32_t addr);
     void     (*notify)(const void *buf, uint32_t len);   /* APP_BLE_NOTIFY: needs a framed buf */

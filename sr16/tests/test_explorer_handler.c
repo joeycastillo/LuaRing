@@ -55,11 +55,11 @@ static uint32_t unframe(int f, const uint8_t **inner) {
 static void test_ping(void) {
     reset();
     explorer_ctx c = CTX(20);
-    uint8_t p[2] = {'P', 'I'};
+    uint8_t p[2] = {EXP_CMD, 'I'};
     explorer_handle(&c, p, 2);
     assert(ncap == 2);
     /* frame 0 = raw echo of the command (dropped on-device, kept for stock parity) */
-    assert(caplen[0] == 2 && cap[0][0] == 'P' && cap[0][1] == 'I');
+    assert(caplen[0] == 2 && cap[0][0] == EXP_CMD && cap[0][1] == 'I');
     /* frame 1 = framed PING reply */
     const uint8_t *in; uint32_t n = unframe(1, &in);
     assert(n == 3 && in[0] == 'P' && in[1] == 'I' && in[2] == 0x01);
@@ -80,7 +80,7 @@ static void test_peek_single_frame(void) {
     fill_mem(0x20000000);
     explorer_ctx c = CTX(30); /* cap = 30-6-9 = 15 data bytes/frame */
     uint8_t p[8];
-    p[0] = 'P'; p[1] = 'K'; put32(p + 2, 0x20000000); p[6] = 8; p[7] = 0;
+    p[0] = EXP_CMD; p[1] = 'K'; put32(p + 2, 0x20000000); p[6] = 8; p[7] = 0;
     explorer_handle(&c, p, 8);
     assert(ncap == 2);                       /* echo + 1 data frame */
     const uint8_t *in; uint32_t n = unframe(1, &in);
@@ -96,7 +96,7 @@ static void test_peek_chunks_and_reassembles(void) {
     fill_mem(0x20000000);
     explorer_ctx c = CTX(20); /* cap = 20-6-9 = 5 data bytes/frame */
     uint8_t p[8];
-    p[0] = 'P'; p[1] = 'K'; put32(p + 2, 0x20000000); p[6] = 12; p[7] = 0;
+    p[0] = EXP_CMD; p[1] = 'K'; put32(p + 2, 0x20000000); p[6] = 12; p[7] = 0;
     explorer_handle(&c, p, 8);
     assert(ncap == 1 + 3);                   /* echo + ceil(12/5)=3 data frames */
     uint8_t re[12]; int total = 0;
@@ -118,7 +118,7 @@ static void test_peek_rdlen_clamped(void) {
     fill_mem(0x20000000);
     explorer_ctx c = CTX(255);
     uint8_t p[8];
-    p[0] = 'P'; p[1] = 'K'; put32(p + 2, 0x20000000); p[6] = 0x00; p[7] = 0x40; /* rdlen=0x4000 */
+    p[0] = EXP_CMD; p[1] = 'K'; put32(p + 2, 0x20000000); p[6] = 0x00; p[7] = 0x40; /* rdlen=0x4000 */
     explorer_handle(&c, p, 8);
     uint32_t got = 0;
     for (int f = 1; f < ncap; f++) {

@@ -4,12 +4,18 @@ RX-route + MTU verify-items resolved on the bench. Wire format matches
 sr16/explorer/explorer_handler.c."""
 
 
+# Our command prefix: 0x99 (a whitelisted stock byte that reaches FUN_1000D21C;
+# 'P' does not). Sub-op 'I'=ping, 'K'=peek. Replies still carry inner 'PI'/'PK'.
+EXP_CMD = 0x99
+
+
 def frame_ping() -> bytes:
-    return b"PI"
+    return bytes([EXP_CMD]) + b"I"
 
 
 def frame_peek(addr: int, rdlen: int) -> bytes:
-    return b"PK" + (addr & 0xFFFFFFFF).to_bytes(4, "little") + (rdlen & 0xFFFF).to_bytes(2, "little")
+    return (bytes([EXP_CMD]) + b"K"
+            + (addr & 0xFFFFFFFF).to_bytes(4, "little") + (rdlen & 0xFFFF).to_bytes(2, "little"))
 
 
 class TargetError(Exception):

@@ -27,8 +27,8 @@ void explorer_handle(const explorer_ctx *ctx, const uint8_t *payload, uint32_t l
      *    TX-state side effects for the stock command paths we sit in front of. */
     ctx->notify(payload, len);
 
-    /* 2) our namespace is inner first byte 'P' (0x50), sub-op in payload[1] */
-    if (len < 2u || payload[0] != 'P') return;
+    /* 2) our namespace: first byte EXP_CMD (0x99, whitelisted), sub-op in [1] */
+    if (len < 2u || payload[0] != EXP_CMD) return;
 
     if (payload[1] == 'I' && len == 2u) {              /* PING */
         uint8_t r[3];
