@@ -123,6 +123,39 @@ def _has_cccd(ch):
     return any(d.uuid.lower() == CCCD_UUID for d in ch.descriptors)
 
 
+async def probe_channels(client, write_uuid, payload, response=False, timeout=8.0, log=None):
+    """Diagnostic: subscribe to EVERY notify+CCCD characteristic, write `payload`
+    to `write_uuid`, and return a list of (source_char_uuid, data) for whatever
+    arrives. Resolves 'which characteristic do replies come back on' when the
+    reply channel differs from the write channel."""
+    notif_chars = [ch for svc in client.services for ch in svc.characteristics
+                   if ({"notify", "indicate"} & set(ch.properties)) and _has_cccd(ch)]
+    received = []
+
+    def make_cb(uuid):
+        def cb(_h, data):
+            received.append((uuid, bytes(data)))
+        return cb
+
+    for ch in notif_chars:
+        await client.start_notify(ch.uuid, make_cb(ch.uuid))
+    if log:
+        log("subscribed: %s" % ", ".join(c.uuid[4:8] for c in notif_chars))
+    try:
+        await client.write_gatt_char(write_uuid, payload, response=response)
+        if log:
+            log("wrote %s to %s (response=%s); waiting %.1fs..."
+                % (payload.hex(), write_uuid[4:8], response, timeout))
+        await asyncio.sleep(timeout)
+    finally:
+        for ch in notif_chars:
+            try:
+                await client.stop_notify(ch.uuid)
+            except Exception:  # noqa: BLE001
+                pass
+    return received
+
+
 def _pick_chars(client, write_uuid=None, notify_uuid=None):
     """Return (write_uuid, notify_uuid) for the command channel.
 

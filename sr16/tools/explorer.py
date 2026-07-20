@@ -56,6 +56,29 @@ async def cmd_services(args):
     return 0
 
 
+async def cmd_probe(args):
+    import explorer_ble
+    target = await _resolve_target(args)
+    client = explorer_ble.BleakClient(target)
+    await client.connect()
+    try:
+        write_uuid = args.write_uuid
+        if write_uuid is None:
+            write_uuid, _ = explorer_ble._pick_chars(client)
+        payload = bytes.fromhex(args.payload) if args.payload else b"PI"
+        got = await explorer_ble.probe_channels(
+            client, write_uuid, payload,
+            response=args.write_response, timeout=args.reply_timeout, log=_log)
+        if not got:
+            print("no reply on ANY notify characteristic")
+            return 1
+        for uuid, data in got:
+            print("reply on %s : %s  %r" % (uuid, data.hex(), data))
+        return 0
+    finally:
+        await client.disconnect()
+
+
 async def _with_link(args, fn):
     import explorer_ble
     target = await _resolve_target(args)
@@ -122,6 +145,11 @@ def main(argv=None):
 
     s = sub.add_parser("services"); s.add_argument("target", nargs="?")
     s.set_defaults(fn=cmd_services)
+
+    s = sub.add_parser("probe", help="write a payload and report which notify char replies")
+    s.add_argument("target", nargs="?")
+    s.add_argument("--payload", help="hex bytes to write (default: 5049 = 'PI' ping)")
+    s.set_defaults(fn=cmd_probe)
 
     # target is optional for ping/peek/dump: omit it to auto-select the lone A00A ring
     s = sub.add_parser("ping"); s.add_argument("target", nargs="?"); s.set_defaults(fn=cmd_ping)
