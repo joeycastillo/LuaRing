@@ -119,30 +119,43 @@ def describe_services(client):
     return "\n".join(lines)
 
 
-def _pick_chars(client, write_uuid=None, notify_uuid=None):
-    """Return (write_uuid, notify_uuid) for the A00A command channel.
+def _has_cccd(ch):
+    return any(d.uuid.lower() == CCCD_UUID for d in ch.descriptors)
 
-    A notify characteristic is only usable if it actually carries a CCCD
-    descriptor (its absence is exactly the CBATT Code 10 we hit), so require
-    one. Explicit overrides win. write and notify may be the same characteristic
-    only if that char both is writable and has a CCCD."""
-    svc = client.services.get_service(A00A_SERVICE)
-    if svc is None:
-        raise ExplorerError("service A00A not found on device")
+
+def _pick_chars(client, write_uuid=None, notify_uuid=None):
+    """Return (write_uuid, notify_uuid) for the command channel.
+
+    The stock control channel (handler FUN_1000D21C, notify via APP_BLE_NOTIFY)
+    is a single characteristic that is BOTH writable AND notify-with-CCCD — on
+    this ring that is FF01 (service FF00), the vendor command char. So prefer a
+    combined write+notify+CCCD characteristic and use it for both directions.
+    A notify char must carry a CCCD (its absence is the CBATT Code 10 we hit).
+    Explicit overrides win. Searches all services, not just A00A (which is only
+    the advertised scan-filter service)."""
+    chars = [ch for svc in client.services for ch in svc.characteristics]
+    writable = {"write", "write-without-response"}
+    subscribable = {"notify", "indicate"}
+
+    if write_uuid is None and notify_uuid is None:
+        for ch in chars:
+            props = set(ch.properties)
+            if (writable & props) and (subscribable & props) and _has_cccd(ch):
+                return ch.uuid, ch.uuid   # combined command characteristic (FF01)
+
     if write_uuid is None:
-        for ch in svc.characteristics:
-            if {"write", "write-without-response"} & set(ch.properties):
+        for ch in chars:
+            if writable & set(ch.properties):
                 write_uuid = ch.uuid
                 break
     if notify_uuid is None:
-        for ch in svc.characteristics:
-            if ({"notify", "indicate"} & set(ch.properties)
-                    and any(d.uuid.lower() == CCCD_UUID for d in ch.descriptors)):
+        for ch in chars:
+            if (subscribable & set(ch.properties)) and _has_cccd(ch):
                 notify_uuid = ch.uuid
                 break
     if not write_uuid or not notify_uuid:
         raise ExplorerError(
-            "could not resolve A00A command channel (write=%s notify=%s). "
+            "could not resolve the command channel (write=%s notify=%s). "
             "Run `services` to see the layout, then pass --write-uuid/--notify-uuid."
             % (write_uuid, notify_uuid))
     return write_uuid, notify_uuid
