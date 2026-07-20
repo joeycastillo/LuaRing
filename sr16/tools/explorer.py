@@ -30,10 +30,25 @@ async def cmd_scan(args):
     return 0
 
 
+async def _resolve_target(args):
+    """Return the connect target: the explicit address, or — if omitted — the
+    single A00A ring in range (else a clear error)."""
+    if args.target:
+        return args.target
+    import explorer_ble
+    from explorer_cli import choose_ring
+    _log("no target given — scanning for a single A00A ring...")
+    hits = await explorer_ble.scan(timeout=args.scan_timeout)
+    device, name, _rssi, _ = choose_ring(hits)
+    _log("using %s (%s)" % (device.address, name or "?"))
+    return device
+
+
 async def _with_link(args, fn):
     import explorer_ble
+    target = await _resolve_target(args)
     client, link = await explorer_ble.connect(
-        args.target, write_response=args.write_response,
+        target, write_response=args.write_response,
         reply_timeout=args.reply_timeout, log=_log)
     try:
         async with link:
@@ -81,6 +96,8 @@ def main(argv=None):
     argv = argv if argv is not None else sys.argv[1:]
     p = argparse.ArgumentParser(description="PAR2860 explorer CLI")
     p.add_argument("--reply-timeout", type=float, default=6.0)
+    p.add_argument("--scan-timeout", type=float, default=8.0,
+                   help="scan window when auto-selecting the ring (no target given)")
     p.add_argument("--write-response", action="store_true",
                    help="use write-with-response (default: write-without-response)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -88,13 +105,14 @@ def main(argv=None):
     s = sub.add_parser("scan"); s.add_argument("--timeout", type=float, default=8.0)
     s.add_argument("--all", action="store_true"); s.set_defaults(fn=cmd_scan)
 
-    s = sub.add_parser("ping"); s.add_argument("target"); s.set_defaults(fn=cmd_ping)
+    # target is optional for ping/peek/dump: omit it to auto-select the lone A00A ring
+    s = sub.add_parser("ping"); s.add_argument("target", nargs="?"); s.set_defaults(fn=cmd_ping)
 
-    s = sub.add_parser("peek"); s.add_argument("target")
+    s = sub.add_parser("peek"); s.add_argument("target", nargs="?")
     s.add_argument("addr", type=_int); s.add_argument("length", type=_int)
     s.set_defaults(fn=cmd_peek)
 
-    s = sub.add_parser("dump"); s.add_argument("target")
+    s = sub.add_parser("dump"); s.add_argument("target", nargs="?")
     s.add_argument("addr", type=_int); s.add_argument("length", type=_int)
     s.add_argument("outfile")
     s.add_argument("--window", type=_int, default=1024)

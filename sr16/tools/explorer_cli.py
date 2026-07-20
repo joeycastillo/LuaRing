@@ -12,6 +12,23 @@ def frame_peek(addr: int, rdlen: int) -> bytes:
     return b"PK" + (addr & 0xFFFFFFFF).to_bytes(4, "little") + (rdlen & 0xFFFF).to_bytes(2, "little")
 
 
+class TargetError(Exception):
+    pass
+
+
+def choose_ring(hits):
+    """Pick the single A00A ring from scan hits so `target` can be omitted.
+    hits: iterable of (device, name, rssi, is_ring). Returns the chosen hit
+    tuple. Raises TargetError (with guidance) on zero or multiple rings."""
+    rings = [h for h in hits if h[3]]
+    if len(rings) == 1:
+        return rings[0]
+    if not rings:
+        raise TargetError("no A00A ring found in range — run `scan`, or pass an address")
+    labels = ", ".join("%s (%s)" % (h[0].address, h[1] or "?") for h in rings)
+    raise TargetError("multiple A00A rings found (%s) — pass one explicitly" % labels)
+
+
 def contiguous_prefix(frames):
     """Like reassemble but tolerant: return (addr, bytes) for the longest run
     contiguous from off 0, ignoring any frames past the first gap. Used by the
