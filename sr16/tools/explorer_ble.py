@@ -178,7 +178,7 @@ async def probe_channels(client, write_uuid, payload, response=False, timeout=8.
     return {"notifications": received, "reads": reads}
 
 
-async def map_channels(client, payload=b"PI", response=False, per_write_wait=8.0, log=None):
+async def map_channels(client, payload=b"PI", response=False, per_write_wait=8.0, raw=False, log=None):
     """Sweep every writable characteristic: write `payload` (framed) to it, then
     watch all CCCD-notify chars and read back all readable chars. Returns a list
     of (write_uuid, events) where events is [(source, data, is_notify)]. The
@@ -200,10 +200,11 @@ async def map_channels(client, payload=b"PI", response=False, per_write_wait=8.0
     results = []
     disconnected_by = None
     try:
+        wire = payload if raw else frame(payload)
         for wc in writ:
             inbox.clear()
             try:
-                await client.write_gatt_char(wc.uuid, frame(payload), response=response)
+                await client.write_gatt_char(wc.uuid, wire, response=response)
             except Exception as e:  # noqa: BLE001
                 results.append((wc.uuid, [("<write failed: %s>" % e, b"", False)]))
                 # a write that fails because the device just rebooted is itself a signal

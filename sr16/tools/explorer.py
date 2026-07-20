@@ -100,7 +100,7 @@ async def cmd_map(args):
     try:
         res = await explorer_ble.map_channels(
             client, payload=payload, response=args.write_response,
-            per_write_wait=args.wait, log=_log)
+            per_write_wait=args.wait, raw=args.raw, log=_log)
         results, dropped = res["results"], res["disconnected_by"]
         hit = False
         for write_uuid, events in results:
@@ -210,6 +210,7 @@ def main(argv=None):
     s.add_argument("target", nargs="?")
     s.add_argument("--wait", type=float, default=8.0, help="seconds to wait per write char")
     s.add_argument("--payload", help="hex inner payload (default 5049='PI'; try 42='B' reboot)")
+    s.add_argument("--raw", action="store_true", help="write payload UNFRAMED (no 0xAB envelope)")
     s.set_defaults(fn=cmd_map)
 
     # target is optional for ping/peek/dump: omit it to auto-select the lone A00A ring
