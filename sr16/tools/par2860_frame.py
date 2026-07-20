@@ -4,8 +4,8 @@ The command channel wraps every write and every reply in this envelope; the
 inner payload is what the on-ring handler (FUN_1000D21C) dispatches on. The
 checksum is CRC-16/ARC (poly 0xA001 reflected, init 0x0000) — identified from
 the firmware's table (table[1]=0xC0C1) and verified against a real stock frame
-(ab 01 00 03 3d 11 05 03 10 -> crc(05 03 10)=0x3d11). See par2860_api.h /
-GHIDRA_NOTES: the firmware computes this via FUN_1001484C."""
+(ab 01 00 03 3d 11 05 03 10 -> crc(05 03 10)=0x3d11). See par2860_api.h:
+the firmware computes this via FUN_1001484C."""
 
 FRAME_MAGIC = 0xAB
 FRAME_FLAGS = 0x01
