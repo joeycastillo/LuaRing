@@ -102,29 +102,58 @@ class ExplorerLink:
         return data[:nbytes]
 
 
-def _pick_chars(client):
-    """Enumerate A00A and return (write_uuid, notify_uuid) by properties."""
+CCCD_UUID = "00002902-0000-1000-8000-00805f9b34fb"
+
+
+def describe_services(client):
+    """Return a human-readable dump of every service/characteristic/descriptor,
+    with properties — the diagnostic for picking the right A00A chars."""
+    lines = []
+    for svc in client.services:
+        lines.append("service %s  %s" % (svc.uuid, svc.description or ""))
+        for ch in svc.characteristics:
+            has_cccd = any(d.uuid.lower() == CCCD_UUID for d in ch.descriptors)
+            lines.append("  char %s  props=[%s]%s  %s"
+                         % (ch.uuid, ",".join(ch.properties),
+                            " +CCCD" if has_cccd else "", ch.description or ""))
+    return "\n".join(lines)
+
+
+def _pick_chars(client, write_uuid=None, notify_uuid=None):
+    """Return (write_uuid, notify_uuid) for the A00A command channel.
+
+    A notify characteristic is only usable if it actually carries a CCCD
+    descriptor (its absence is exactly the CBATT Code 10 we hit), so require
+    one. Explicit overrides win. write and notify may be the same characteristic
+    only if that char both is writable and has a CCCD."""
     svc = client.services.get_service(A00A_SERVICE)
     if svc is None:
         raise ExplorerError("service A00A not found on device")
-    write_uuid = notify_uuid = None
-    for ch in svc.characteristics:
-        props = set(ch.properties)
-        if write_uuid is None and ({"write", "write-without-response"} & props):
-            write_uuid = ch.uuid
-        if notify_uuid is None and ({"notify", "indicate"} & props):
-            notify_uuid = ch.uuid
+    if write_uuid is None:
+        for ch in svc.characteristics:
+            if {"write", "write-without-response"} & set(ch.properties):
+                write_uuid = ch.uuid
+                break
+    if notify_uuid is None:
+        for ch in svc.characteristics:
+            if ({"notify", "indicate"} & set(ch.properties)
+                    and any(d.uuid.lower() == CCCD_UUID for d in ch.descriptors)):
+                notify_uuid = ch.uuid
+                break
     if not write_uuid or not notify_uuid:
-        raise ExplorerError("A00A missing a writable or notifiable characteristic "
-                            "(write=%s notify=%s)" % (write_uuid, notify_uuid))
+        raise ExplorerError(
+            "could not resolve A00A command channel (write=%s notify=%s). "
+            "Run `services` to see the layout, then pass --write-uuid/--notify-uuid."
+            % (write_uuid, notify_uuid))
     return write_uuid, notify_uuid
 
 
-async def connect(address, write_response=False, reply_timeout=DEFAULT_REPLY_TIMEOUT, log=None):
+async def connect(address, write_response=False, reply_timeout=DEFAULT_REPLY_TIMEOUT,
+                  write_uuid=None, notify_uuid=None, log=None):
     """Connect and build an ExplorerLink (not yet entered — use `async with`)."""
     client = BleakClient(address)
     await client.connect()
-    write_uuid, notify_uuid = _pick_chars(client)
+    write_uuid, notify_uuid = _pick_chars(client, write_uuid, notify_uuid)
     if log:
         log("A00A write=%s notify=%s" % (write_uuid, notify_uuid))
     return client, ExplorerLink(client, write_uuid, notify_uuid,

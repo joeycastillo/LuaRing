@@ -44,12 +44,25 @@ async def _resolve_target(args):
     return device
 
 
+async def cmd_services(args):
+    import explorer_ble
+    target = await _resolve_target(args)
+    client = explorer_ble.BleakClient(target)
+    await client.connect()
+    try:
+        print(explorer_ble.describe_services(client))
+    finally:
+        await client.disconnect()
+    return 0
+
+
 async def _with_link(args, fn):
     import explorer_ble
     target = await _resolve_target(args)
     client, link = await explorer_ble.connect(
         target, write_response=args.write_response,
-        reply_timeout=args.reply_timeout, log=_log)
+        reply_timeout=args.reply_timeout,
+        write_uuid=args.write_uuid, notify_uuid=args.notify_uuid, log=_log)
     try:
         async with link:
             return await fn(link)
@@ -100,10 +113,15 @@ def main(argv=None):
                    help="scan window when auto-selecting the ring (no target given)")
     p.add_argument("--write-response", action="store_true",
                    help="use write-with-response (default: write-without-response)")
+    p.add_argument("--write-uuid", help="override the A00A command (write) characteristic UUID")
+    p.add_argument("--notify-uuid", help="override the A00A reply (notify) characteristic UUID")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("scan"); s.add_argument("--timeout", type=float, default=8.0)
     s.add_argument("--all", action="store_true"); s.set_defaults(fn=cmd_scan)
+
+    s = sub.add_parser("services"); s.add_argument("target", nargs="?")
+    s.set_defaults(fn=cmd_services)
 
     # target is optional for ping/peek/dump: omit it to auto-select the lone A00A ring
     s = sub.add_parser("ping"); s.add_argument("target", nargs="?"); s.set_defaults(fn=cmd_ping)
