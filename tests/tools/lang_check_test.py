@@ -117,10 +117,12 @@ analyze("local a = 24\nlocal v = i2c_read(a, 15)")
 # --- hid/ble builtins (the ble arc): arity, literal ranges ---
 errors("local x = hid(0, 0)", "argument")           # arity 3
 errors("local x = ble(1)", "argument")              # arity 0
-errors("local x = hid(2, 0, 0)", "range")           # slot literal 0..1
+errors("local x = hid(4, 0, 0)", "range")           # slot literal 0..3
 errors("local x = hid(0, 256, 0)", "range")         # byte literal 0..255
 errors("local x = hid(0, 0, -1)", "range")
 analyze("local x = hid(1, 0xCD, 0x00)")             # accepted: consumer tap
+analyze("local x = hid(2, 1, 0)")                   # accepted: mouse buttons
+analyze("local x = hid(3, 0xF6, 10)")               # accepted: mouse motion
 analyze("local x = ble()")                          # accepted
 errors("local x = ble_event(1)", "argument")        # arity 0
 analyze("local x = ble_event()")                    # accepted

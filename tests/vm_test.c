@@ -901,8 +901,19 @@ static void test_hid_syscalls(void)
     assert(vm_run(&vm, 64, 0, &wake) == VM_EXITED);
     assert(vm.globals[0].tag == VM_VAL_INT && (int32_t)vm.globals[0].u == 3);
 
-    // computed slot 2 (1+1) traps SYSCALL (spec B3 range: slot 0..1).
-    uint8_t oor[] = { OP_PUSH_I8, 1, OP_PUSH_I8, 1, OP_ADD,
+    // computed slot 2 (1+1) reaches the stub: mouse slots are in range.
+    stub_hid_calls = 0;
+    uint8_t ms[] = { OP_PUSH_I8, 1, OP_PUSH_I8, 1, OP_ADD,
+                     OP_PUSH_I8, 1, OP_PUSH_I8, 0,
+                     OP_SYSCALL, RBC_SYS_HID, 3,
+                     OP_STORE_GLOBAL, 0, 0, OP_HALT };
+    n = build(blob, ms, sizeof ms, 1, 8, NULL, 0, 0);
+    assert(vm_load(&vm, blob, n, &err));
+    assert(vm_run(&vm, 64, 0, &wake) == VM_EXITED);
+    assert(stub_hid_slot == 2 && stub_hid_calls == 1);
+
+    // computed slot 4 (2+2) traps SYSCALL (B3 range: slot 0..3).
+    uint8_t oor[] = { OP_PUSH_I8, 2, OP_PUSH_I8, 2, OP_ADD,
                       OP_PUSH_I8, 0, OP_PUSH_I8, 0,
                       OP_SYSCALL, RBC_SYS_HID, 3, OP_HALT };
     n = build(blob, oor, sizeof oor, 0, 8, NULL, 0, 0);

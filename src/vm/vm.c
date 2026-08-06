@@ -611,7 +611,7 @@ vm_result_t vm_run(vm_t *vm, unsigned budget, uint32_t now_ms, uint32_t *out_wak
             case RBC_SYS_HID: {
                 int32_t b, a, slot;
                 if (!pop_int(vm, &b) || !pop_int(vm, &a) || !pop_int(vm, &slot)) break;
-                if (slot < 0 || slot > 1 || a < 0 || a > 255 || b < 0 || b > 255)
+                if (slot < 0 || slot > 3 || a < 0 || a > 255 || b < 0 || b > 255)
                     { trap(vm, VM_TRAP_SYSCALL); break; }   // B3: author bug
                 push(vm, mk_bool(vm_sys_hid((uint8_t)slot, (uint8_t)a, (uint8_t)b)));
                 break;

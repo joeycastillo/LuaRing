@@ -46,7 +46,7 @@ CONSTS = {"NONE": 0, "TAP": 1, "LONG_TAP": 2, "FOREVER": 0xFFFFFFFF}
 LITERAL_RANGES = {
     "i2c_read":  ((0, 127), (0, 255)),
     "i2c_write": ((0, 127), (0, 255), (0, 255)),
-    "hid":       ((0, 1), (0, 255), (0, 255)),
+    "hid":       ((0, 3), (0, 255), (0, 255)),
 }
 
 VM_GLOBALS_MAX = 64

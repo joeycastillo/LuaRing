@@ -10,9 +10,10 @@
 
 // The HR marker (spec §7): slots as DATA. A future non-HID emit channel
 // (heart-rate measurement, custom notify) is a row here, not a rewrite.
-// Both rows are 2 today because the report map was designed for the
-// fixed-arity builtin (spec §2).
-static const uint8_t SLOT_LEN[SUP_HID_SLOTS] = { 2, 2 };
+// Every row is 2 because the report map was designed for the fixed-arity
+// builtin (spec §2): 0 keyboard [mod, key], 1 consumer [usage LE],
+// 2 mouse buttons [bits, pad], 3 mouse motion [dx, dy] (rel, signed).
+static const uint8_t SLOT_LEN[SUP_HID_SLOTS] = { 2, 2, 2, 2 };
 
 static struct {
     int32_t  ladder;                    // 0..3 (B3)

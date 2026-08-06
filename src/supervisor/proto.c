@@ -344,7 +344,7 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
         char b3[8] = "";
         (void)sscanf(line, "%*s %*s %*s %7s", b3);
         uint8_t slot, ea, eb, got[2];
-        if (!parse_hex_byte(a1, &slot) || slot >= 2 ||
+        if (!parse_hex_byte(a1, &slot) || slot >= SUP_HID_SLOTS ||
             !parse_hex_byte(a2, &ea) || !parse_hex_byte(b3, &eb)) {
             snprintf(reply, cap, "ERR assert_hid needs <slot> <hex2> <hex2>");
         } else {
@@ -358,7 +358,7 @@ void sr08_proto_handle_line(const char *line, char *reply, size_t cap)
 
     } else if (strcmp(verb, "assert_hid_count") == 0) {
         unsigned slot, n;
-        if (sscanf(line, "%*s %u %u", &slot, &n) != 2 || slot >= 2) {
+        if (sscanf(line, "%*s %u %u", &slot, &n) != 2 || slot >= SUP_HID_SLOTS) {
             snprintf(reply, cap, "ERR assert_hid_count needs <slot> <n>");
         } else if (sup_hid_count((uint8_t)slot) == n) {
             snprintf(reply, cap, "OK assert_hid_count");

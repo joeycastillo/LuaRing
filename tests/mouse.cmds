@@ -1,0 +1,27 @@
+# mouse slots land (2 = buttons, 3 = motion — the B3 growth rows):
+# a seeded tilt becomes a motion report; tap/long-tap become clicks.
+# A mouse frame spans two pump slices, so each wake gets a wait-0 chaser.
+ble_set 3
+push_file build/mouse.rbc
+run
+# tilt axis 0 by +0.5 g: raw 0x2000 left-justified -> 50 centi-g ->
+# (50-8)//5 = dx 8; axes 1/2 stay flat -> dy 0.
+i2c_seed 18 28 00
+i2c_seed 18 29 20
+wait 33
+wait 0
+assert_hid 3 08 00
+# tap = left click on the buttons slot: press 01 then release -> 2 reports.
+touch
+wait 0
+assert_hid 2 00 00
+assert_hid_count 2 2
+# long tap = right click: press 02 then release -> 2 more.
+touch 700
+wait 0
+assert_hid_count 2 4
+# not-ready is a value (B5): at ladder 0 a tap captures nothing.
+ble_set 0
+touch
+wait 0
+assert_hid_count 2 4

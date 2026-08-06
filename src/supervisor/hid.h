@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define SUP_HID_SLOTS        2u
+#define SUP_HID_SLOTS        4u
 #define SUP_HID_INFLIGHT_CAP 2u   // B5; §8.2 tunes this on the bench
 
 void     sup_hid_init(void);

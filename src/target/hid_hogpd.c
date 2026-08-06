@@ -24,9 +24,14 @@
 #include "supervisor/hid.h"
 #include "hid_hogpd.h"
 
-// The B3 report map: two 2-byte reports so the script builtin stays
-// fixed-arity (spec §2). Slot 0 = keyboard [modifiers, keycode] (report
-// ID 1); slot 1 = consumer [usage lo, usage hi] (report ID 2).
+// The B3 report map: 2-byte reports throughout so the script builtin
+// stays fixed-arity (spec §2). Slot 0 = keyboard [modifiers, keycode]
+// (report ID 1); slot 1 = consumer [usage lo, usage hi] (report ID 2);
+// slots 2/3 = mouse, split across two reports to keep the arity — ID 3
+// carries the buttons (3 bits + 13 pad), ID 4 carries relative X/Y.
+// Split button/motion reports are legal HID (fields absent from a report
+// keep their last state), but "the host's mouse driver merges them" is a
+// peer-behavior claim — bench-verify per the experiment discipline.
 static const uint8_t REPORT_MAP[] = {
     0x05, 0x01,       // Usage Page (Generic Desktop)
     0x09, 0x06,       // Usage (Keyboard)
@@ -61,6 +66,34 @@ static const uint8_t REPORT_MAP[] = {
     0x95, 0x01,       //   Report Count 1
     0x81, 0x00,       //   Input (Data,Array)     -- one usage, LE
     0xC0,             // End Collection
+    0x05, 0x01,       // Usage Page (Generic Desktop)
+    0x09, 0x02,       // Usage (Mouse)
+    0xA1, 0x01,       // Collection (Application)
+    0x09, 0x01,       //   Usage (Pointer)
+    0xA1, 0x00,       //   Collection (Physical)
+    0x85, 0x03,       //     Report ID 3          -- slot 2: buttons
+    0x05, 0x09,       //     Usage Page (Button)
+    0x19, 0x01,       //     Usage Min (Button 1)
+    0x29, 0x03,       //     Usage Max (Button 3)
+    0x15, 0x00,       //     Logical Min 0
+    0x25, 0x01,       //     Logical Max 1
+    0x75, 0x01,       //     Report Size 1
+    0x95, 0x03,       //     Report Count 3
+    0x81, 0x02,       //     Input (Data,Var,Abs)   -- L/R/M bits
+    0x75, 0x0D,       //     Report Size 13
+    0x95, 0x01,       //     Report Count 1
+    0x81, 0x01,       //     Input (Const)          -- pad to the 2-byte arity
+    0x85, 0x04,       //     Report ID 4          -- slot 3: motion
+    0x05, 0x01,       //     Usage Page (Generic Desktop)
+    0x09, 0x30,       //     Usage (X)
+    0x09, 0x31,       //     Usage (Y)
+    0x15, 0x81,       //     Logical Min -127
+    0x25, 0x7F,       //     Logical Max 127
+    0x75, 0x08,       //     Report Size 8
+    0x95, 0x02,       //     Report Count 2
+    0x81, 0x06,       //     Input (Data,Var,Rel)   -- [dx, dy]
+    0xC0,             //   End Collection
+    0xC0,             // End Collection
 };
 
 static uint8_t s_conidx;
@@ -92,11 +125,15 @@ void hid_hogpd_create_db(void)
     memset(db_cfg, 0, sizeof(struct hogpd_db_cfg));
     db_cfg->hids_nb = 1;
     db_cfg->cfg[0].svc_features       = HOGPD_CFG_PROTO_MODE;
-    db_cfg->cfg[0].report_nb          = 2;
+    db_cfg->cfg[0].report_nb          = 4;
     db_cfg->cfg[0].report_char_cfg[0] = HOGPD_CFG_REPORT_IN;   // slot 0 keyboard
     db_cfg->cfg[0].report_char_cfg[1] = HOGPD_CFG_REPORT_IN;   // slot 1 consumer
+    db_cfg->cfg[0].report_char_cfg[2] = HOGPD_CFG_REPORT_IN;   // slot 2 mouse buttons
+    db_cfg->cfg[0].report_char_cfg[3] = HOGPD_CFG_REPORT_IN;   // slot 3 mouse motion
     db_cfg->cfg[0].report_id[0]       = 1;
     db_cfg->cfg[0].report_id[1]       = 2;
+    db_cfg->cfg[0].report_id[2]       = 3;
+    db_cfg->cfg[0].report_id[3]       = 4;
     db_cfg->cfg[0].hid_info.bcdHID       = 0x0111;
     db_cfg->cfg[0].hid_info.bCountryCode = 0;
     db_cfg->cfg[0].hid_info.flags        = HIDS_REMOTE_WAKE_CAPABLE;   // 9.6: NOT normally connectable
@@ -184,7 +221,7 @@ void sr08_ble_disconnect(void)
 // ABOVE this call (sup_hid_send). Never blocks.
 bool sr08_hid_emit(uint8_t slot, uint8_t a, uint8_t b)
 {
-    if (!s_connected || slot > 1) return false;
+    if (!s_connected || slot > 3) return false;
     struct hogpd_report_upd_req *req =
         KE_MSG_ALLOC_DYN(HOGPD_REPORT_UPD_REQ, prf_get_task_from_id(TASK_ID_HOGPD),
                          TASK_APP, hogpd_report_upd_req, 2);
@@ -192,7 +229,7 @@ bool sr08_hid_emit(uint8_t slot, uint8_t a, uint8_t b)
     req->report.hid_idx = 0;
     req->report.type    = HOGPD_REPORT;
     req->report.length  = 2;
-    req->report.idx     = slot;      // report instance: 0 = keyboard, 1 = consumer
+    req->report.idx     = slot;      // report instance = slot (kbd, consumer, mbtn, mmove)
     req->report.value[0] = a;
     req->report.value[1] = b;
     KE_MSG_SEND(req);
