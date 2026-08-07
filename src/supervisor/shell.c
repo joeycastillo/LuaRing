@@ -21,13 +21,14 @@ static shell_mode_t mode;
 static bool         awake;
 static uint32_t     woke_at;
 static bool         rerun_request;
-static uint8_t      page;           // 0 = run ?, 1 = PAIr?, 2 = boot?, 3 = SAFE?
+static uint8_t      page;           // 0 = run ?, 1 = PAIr?, 2 = boot?, 3 = SAFE?, 4 = batt readout
 static bool         pair_request;
 static bool         reboot_request;  // carousel boot? -> sr08_reboot (bench guardrail)
 static bool         safeboot_request;   // carousel SAFE? -> arm + reboot (A5)
 static bool         pair_shown;      // ceremony was on last step (falling-edge wake)
 
-#define SHELL_PAGES 4u
+#define SHELL_PAGES 5u
+#define SHELL_PAGE_BATT 4u
 
 // Advance the carousel, skipping run ? (page 0) when no blob is staged.
 static uint8_t next_page(uint8_t p)
@@ -77,7 +78,16 @@ static bool alternating(void)
 static void render(void)
 {
     if (mode == SHELL_MODAL) {
-        static const char *labels[SHELL_PAGES] = { "run ?", "PAIr?", "boot?", "SAFE?" };
+        if (page == SHELL_PAGE_BATT) {
+            // Live readout, not a question. The font has no decimal
+            // point; segment-D underscore stands in ("4_02V").
+            char buf[6];
+            unsigned cv = (script_battery_mv() + 5u) / 10u;
+            snprintf(buf, sizeof buf, "%u_%02uV", cv / 100u, cv % 100u);
+            script_show_text(buf);
+            return;
+        }
+        static const char *labels[] = { "run ?", "PAIr?", "boot?", "SAFE?" };
         script_show_text(labels[page]);
         return;
     }
@@ -133,7 +143,8 @@ static uint32_t shell_step(void)
             if (page == 0)      rerun_request = true;   // ...and the commit.
             else if (page == 1) pair_request = true;
             else if (page == 2) reboot_request = true;  // boot?: the clean-slate escape
-            else                safeboot_request = true; // SAFE?: rung 1, one boot's worth
+            else if (page == 3) safeboot_request = true; // SAFE?: rung 1, one boot's worth
+            // batt: a readout, not a question — dismiss commits nothing.
             mode = SHELL_STATUS;
         } else {
             // tap advances, wrapping; run ? is skipped when no blob is staged.
@@ -164,7 +175,8 @@ static uint32_t shell_step(void)
     if (!awake) return GUEST_WAKE_ON_EVENT;
     render();
     uint32_t nap = SR08_SHELL_WAKE_MS - (uint32_t)(now - woke_at);
-    if (alternating() || sup_pair_active()) {
+    if (alternating() || sup_pair_active() ||
+        (mode == SHELL_MODAL && page == SHELL_PAGE_BATT)) {
         uint32_t to_beat = SR08_SHELL_FLASH_MS - now % SR08_SHELL_FLASH_MS;
         if (to_beat < nap) nap = to_beat;
     }

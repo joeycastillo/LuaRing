@@ -1,8 +1,12 @@
 # B8 carousel: long-press enters, tap advances (wraps), long-press
 # commits, timeout dismisses. With a blob: run ? -> PAIr? -> boot? ->
-# (wrap) run ?. Commit on run ? re-runs the blob (the old modal's job,
-# new gesture). boot? is the bench guardrail (a full reset).
+# SAFE? -> batt -> (wrap) run ?. Commit on run ? re-runs the blob (the
+# old modal's job, new gesture). boot? is the bench guardrail (a full
+# reset). The batt page is a live readout, pinned to the knob (4123 mV
+# -> 4_12V), never the sim default.
 push_file build/tests/show_hi.rbc
+set_battery_mv 4123
+wait 6000
 touch 700
 assert_display 187038001D
 touch
@@ -11,6 +15,8 @@ touch
 assert_display 7A78785A1D
 touch
 assert_display 633F1B5B1D
+touch
+assert_display 2E40245D76
 touch
 assert_display 187038001D
 touch 700

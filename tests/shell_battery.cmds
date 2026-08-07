@@ -1,0 +1,31 @@
+# Battery page: fifth carousel page is a live readout, no action. No blob
+# staged, so the modal opens on PAIr? and the page order is PAIr? ->
+# boot? -> SAFE? -> batt. Two knob values pin two renders (the check can
+# fail); the long-press dismisses without arming any request.
+set_battery_mv 4015
+# boot latched the sim default (3800); age the cache past STALE_MS so the
+# long-press step re-requests and the tap steps complete it.
+wait 6000
+touch 700
+assert_display 1F3F10181D
+touch
+assert_display 7A78785A1D
+touch
+assert_display 633F1B5B1D
+touch
+# 4015 mV -> 402 cv -> 4_02V (rounding pinned: truncation would want 401)
+assert_display 2E40775D76
+# live: the page repaints on the flash beat and tracks the 5s cache.
+# Harness note: each verb line is one supervisor step and a stale
+# refresh takes two (request, then complete) — hence two waits. The
+# beat clamp is what makes each step repaint: without it the modal's
+# next deadline is the 10s wake window and neither wait would render.
+set_battery_mv 3820
+wait 6000
+wait 1000
+assert_display 6D407F5D76
+# long-press: back to status, nothing committed
+touch 700
+assert_display 185B3F7C6E
+assert_safeboot_armed 0
+assert_reboots 0
