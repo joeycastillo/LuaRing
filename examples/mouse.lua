@@ -3,9 +3,9 @@
 -- click, long tap = right click. WHICH axis is screen-X (and which way
 -- is up) is the open bench question — flip MAPX/MAPY/INVX/INVY after
 -- the first wear test; everything tunable lives in this block.
-local MAPX = 0       -- accel axis driving screen-X: 0=X 1=Y 2=Z
-local MAPY = 1       -- accel axis driving screen-Y
-local INVX = 0       -- 1 = flip that screen direction
+local MAPX = 1       -- accel axis driving screen-X: 0=X 1=Y 2=Z
+local MAPY = 0       -- accel axis driving screen-Y
+local INVX = 1       -- 1 = flip that screen direction
 local INVY = 0
 local DEAD = 8       -- centi-g of tilt that still count as "flat"
 local GAIN = 5       -- centi-g per pixel-per-frame past the deadzone

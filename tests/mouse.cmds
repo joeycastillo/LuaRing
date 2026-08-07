@@ -5,12 +5,13 @@ ble_set 3
 push_file build/mouse.rbc
 run
 # tilt axis 0 by +0.5 g: raw 0x2000 left-justified -> 50 centi-g ->
-# (50-8)//5 = dx 8; axes 1/2 stay flat -> dy 0.
+# (50-8)//5 = 8 on screen-Y (bench 2026-08-06: axis 0 is vertical, so
+# MAPX/MAPY swap and this report is [dx=0, dy=8]).
 i2c_seed 18 28 00
 i2c_seed 18 29 20
 wait 33
 wait 0
-assert_hid 3 08 00
+assert_hid 3 00 08
 # tap = left click on the buttons slot: press 01 then release -> 2 reports.
 touch
 wait 0
