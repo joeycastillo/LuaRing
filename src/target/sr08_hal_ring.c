@@ -13,10 +13,12 @@
 //                        is powered: arch_main.c:459 ble_is_powered() is the SDK's
 //                        own gate for touching it (CLK_RADIO_REG.BLE_ENABLE,
 //                        !DEEP_SLEEP_STAT, !RW_WAKE_UP_ONGOING) -- mirrored below
-//   battery              battery_get_voltage is DA14531-ONLY (battery.h:97);
-//                        the 585 path is adc_get_vbat_sample(false) -- the sum
-//                        of two 10-bit VBAT3V samples, attenuated, full scale
-//                        3.6 V (adc_58x.c:154-188) -> mV = sample*3600/2048
+//   battery              the cell is sensed on P0_1 through an on-board
+//                        divider; sampled stock's way (SE ch 1, ATTN3X,
+//                        chopped pair summed) with stock's calibrated scale
+//                        sum*31275/4864 (hardware-reference 4.1a). VBAT3V /
+//                        adc_get_vbat_sample meters the ~3 V rail, NOT the
+//                        cell -- that was the 2.97 V readout of 2026-08-07
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -515,13 +517,29 @@ static bool     batt_pending;
 
 void sr08_request_battery_read(void)
 {
-    // Synchronous VBAT sample (microseconds, bounded); latched for the
-    // request/complete contract. Dissolves docket #1: the force-loop's
-    // first poll always completes. Absolute accuracy is a bench question --
-    // this feeds a display, not a gauge (calibration like battery_get_lvl's).
-    adc_offset_calibrate(ADC_INPUT_MODE_SINGLE_ENDED);
-    uint32_t sample = adc_get_vbat_sample(false);
-    batt_mv = (uint16_t)((sample * 3600u) / 2048u);
+    // Synchronous cell sample (microseconds, bounded); latched for the
+    // request/complete contract. Reads the battery-sense divider on P0_1
+    // exactly the way Stock_V160.bin's gauge does (hardware-reference
+    // §4.1a): single-ended, 3x attenuator, two chopped samples summed
+    // (the sign flip cancels offset -- stock runs no calibrate either),
+    // then the stock-calibrated scale. The old VBAT3V read metered the
+    // ~3 V rail, not the cell (the 2.97 V readout, 2026-08-07).
+    adc_config_t cfg = {
+        .mode = ADC_INPUT_MODE_SINGLE_ENDED,
+        .sign = true,
+        .attn = true,
+    };
+    adc_init(&cfg);
+    arch_asm_delay_us(20);
+    adc_set_se_input(ADC_INPUT_SE_P0_1);
+    uint32_t sum = adc_get_sample();
+    arch_asm_delay_us(2);
+    cfg.sign = false;
+    adc_init(&cfg);
+    adc_set_se_input(ADC_INPUT_SE_P0_1);
+    sum += adc_get_sample();
+    adc_disable();
+    batt_mv = (uint16_t)((sum * 31275u) / 4864u);   // stock K / divisor
     batt_pending = true;
 }
 

@@ -68,6 +68,10 @@ void set_pad_functions(void)
 {
     GPIO_ConfigurePin(GPIO_BUTTON_PORT, GPIO_BUTTON_PIN, INPUT_PULLDOWN, PID_GPIO, false);
 
+    // Battery sense: the cell's divider lands on P0_1 (hardware-reference
+    // §4.1a, stock disassembly). No pull — the divider drives the pin.
+    GPIO_ConfigurePin(GPIO_PORT_0, GPIO_PIN_1, INPUT, PID_ADC, false);
+
 #if defined (CFG_PRINTF_UART2)
     // UART2 Tx pin
     GPIO_ConfigurePin(UART2_TX_PORT, UART2_TX_PIN, OUTPUT, PID_UART2_TX, false);
